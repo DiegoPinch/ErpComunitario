@@ -20,10 +20,9 @@ export class PdfPreview implements OnChanges {
   currentUrl: string | null = null;
 
   ngOnChanges(changes: SimpleChanges) {
-    if (changes['url'] && this.url) {
-      this.currentUrl = this.url;
-    } else if (changes['visible'] && !this.visible) {
-      this.currentUrl = null;
+    if (changes['url'] || changes['visible']) {
+      // Reopening the same report does not change its URL.
+      this.currentUrl = this.visible ? (this.url || null) : null;
     }
   }
 

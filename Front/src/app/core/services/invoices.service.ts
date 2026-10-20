@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { UserPendingSummary, Invoice } from '../models/invoice.model';
+import { CollectionRequest, CollectionQuote } from '../models/collection.model';
 
 @Injectable({
     providedIn: 'root'
@@ -55,16 +56,20 @@ export class InvoicesService {
         });
     }
 
-    collectCombinedPayment(data: {
-        invoice_ids: number[];
-        debt_payments: { agreement_id: number; amount: number }[];
-        amount_tendered: number;
-        payment_method: string;
-        account_id: number | null;
-        reference_number: string | null;
-        idempotency_key: string;
-    }): Observable<any> {
+    collectCombinedPayment(data: CollectionRequest): Observable<any> {
         return this.http.post<any>(`${this.paymentsUrl}/collect-combined`, data);
+    }
+
+    getCollectionQuote(data:{user_id:number;all:boolean;invoice_ids:number[];debt_payments:{agreement_id:number;amount:number}[]}):Observable<CollectionQuote> {
+        return this.http.post<CollectionQuote>(`${this.paymentsUrl}/quote`,data);
+    }
+
+    getUserCollections(userId:number):Observable<any[]> {
+        return this.http.get<any[]>(`${this.paymentsUrl}/collections/user/${userId}`);
+    }
+
+    getCollectionReceipt(collectionId:number):Observable<Blob> {
+        return this.http.get(`${this.paymentsUrl}/collections/${collectionId}/receipt`,{responseType:'blob'});
     }
 
     /**

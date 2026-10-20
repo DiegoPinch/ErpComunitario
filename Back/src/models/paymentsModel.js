@@ -24,7 +24,7 @@ const refreshCollectionStatus = async (connection, collectionId) => {
 
 const collectCombinedPayment = async ({
   invoiceIds = [], debtPayments = [], amountTendered, paymentMethod = 'cash',
-  accountId = null, referenceNumber = null, systemUserId, idempotencyKey
+  accountId = null, referenceNumber = null, systemUserId, idempotencyKey, expectedTotal, expectedUserId
 }) => {
   const invoices = assertUniqueIds(invoiceIds, 'invoice_ids');
   if (!Array.isArray(debtPayments)) throw httpError('debt_payments debe ser un arreglo');
@@ -38,22 +38,38 @@ const collectCombinedPayment = async ({
   }));
   if (normalizedDebtPayments.some(item => item.amount <= 0)) throw httpError('Los abonos deben ser mayores que cero');
 
-  const key = String(idempotencyKey || crypto.randomUUID()).slice(0, 100);
+  const key = String(idempotencyKey || crypto.randomUUID());
+  if (key.length > 100 || !key.trim()) throw httpError('Clave de cobro inválida');
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     await lockFinancialLedger(connection);
     const [existing] = await connection.query(
-      'SELECT collection_id, total_due, amount_tendered, change_amount FROM payment_collections WHERE idempotency_key = ? FOR UPDATE',
+      'SELECT * FROM payment_collections WHERE idempotency_key = ? FOR UPDATE',
       [key]
     );
     if (existing.length) {
+      const saved = existing[0];
+      const [existingInvoices] = await connection.query(
+        'SELECT invoice_id FROM payments WHERE collection_id=? ORDER BY invoice_id', [saved.collection_id]);
       const [existingDebts] = await connection.query(
-        `SELECT dp.debt_payment_id, dp.agreement_id, pa.remaining_amount AS remaining
+        `SELECT dp.debt_payment_id, dp.agreement_id, dp.amount_paid AS amount, pa.remaining_amount AS remaining
          FROM debt_payments dp JOIN payment_agreements pa ON pa.agreement_id=dp.agreement_id
-         WHERE dp.collection_id=? AND dp.status='posted' ORDER BY dp.debt_payment_id`,
-        [existing[0].collection_id]
-      );
+         WHERE dp.collection_id=? ORDER BY dp.agreement_id`, [saved.collection_id]);
+      const idsKey = ids => JSON.stringify(ids.map(Number).sort((a,b)=>a-b));
+      const debtsKey = items => JSON.stringify(items.map(d=>[Number(d.agreement_id),money(d.amount)]).sort((a,b)=>a[0]-b[0]));
+      if (Number(saved.system_user_id) !== Number(systemUserId) ||
+          (expectedUserId !== undefined && Number(saved.user_id) !== Number(expectedUserId)) ||
+          idsKey(existingInvoices.map(i=>i.invoice_id)) !== idsKey(invoices) ||
+          debtsKey(existingDebts) !== debtsKey(normalizedDebtPayments) ||
+          saved.payment_method !== paymentMethod ||
+          Number(saved.account_id || 0) !== Number(accountId || 0) ||
+          String(saved.reference_number || '') !== String(referenceNumber || '') ||
+          money(saved.amount_tendered) !== money(paymentMethod === 'cash' ? amountTendered : saved.total_due) ||
+          (expectedTotal !== undefined && money(saved.total_due) !== money(expectedTotal))) {
+        throw httpError('La clave de cobro ya corresponde a otra solicitud; no se registró un nuevo pago',409);
+      }
+      if (saved.status !== 'posted') throw httpError('Este cobro ya fue registrado y tiene anulaciones; consulte su historial',409);
       await connection.commit();
       return {
         collection_id: existing[0].collection_id,
@@ -62,6 +78,8 @@ const collectCombinedPayment = async ({
         changeAmount: money(existing[0].change_amount),
         netReceived: money(existing[0].total_due),
         idempotent: true,
+        invoice_ids: existingInvoices.map(i=>i.invoice_id),
+        idempotency_key: key,
         debt_payment_ids: existingDebts.map(item => item.debt_payment_id),
         debt_payments: existingDebts
       };
@@ -105,6 +123,7 @@ const collectCombinedPayment = async ({
 
     const userIds = new Set([...invoiceRows, ...agreementRows].map(row => Number(row.user_id)));
     if (userIds.size !== 1) throw httpError('Todos los documentos del cobro deben pertenecer al mismo usuario');
+    if (expectedUserId !== undefined && !userIds.has(Number(expectedUserId))) throw httpError('El usuario del cobro cambió',409);
 
     let invoicedInstallments = [];
     if (invoices.length) {
@@ -113,9 +132,6 @@ const collectCombinedPayment = async ({
          FROM invoice_concept ic JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
          WHERE ic.invoice_id IN (?) AND ic.agreement_id IS NOT NULL GROUP BY ic.agreement_id`, [invoices]
       );
-      if (invoicedInstallments.some(item => agreementIds.includes(Number(item.agreement_id)))) {
-        throw httpError('Un convenio no puede cobrarse directamente y también como cuota dentro de la factura');
-      }
       for (const installment of invoicedInstallments) {
         const [locked] = await connection.query(
           'SELECT agreement_id, user_id, remaining_amount, status FROM payment_agreements WHERE agreement_id=? FOR UPDATE',
@@ -136,6 +152,9 @@ const collectCombinedPayment = async ({
 
     const invoiceTotal = invoiceRows.reduce((sum, row) => sum + money(row.total_amount), 0);
     const debtTotal = normalizedDebtPayments.reduce((sum, item) => sum + item.amount, 0);
+    if (expectedTotal !== undefined && money(expectedTotal) !== money(invoiceTotal + debtTotal)) {
+      throw httpError('El total cambió desde la confirmación. Actualice la selección antes de cobrar',409);
+    }
     const tender = calculateTender(money(invoiceTotal + debtTotal), amountTendered, paymentMethod);
     const paymentDate = new Date();
     await assertAccountingDateOpen(connection, paymentDate);
@@ -165,6 +184,8 @@ const collectCombinedPayment = async ({
     }
 
     for (const installment of invoicedInstallments) {
+      // Si también hay abono directo, actualizar el saldo una sola vez más abajo.
+      if (agreementIds.includes(Number(installment.agreement_id))) continue;
       const remaining = money(installment.remaining_amount - money(installment.amount));
       await connection.query(
         'UPDATE payment_agreements SET remaining_amount=?, status=? WHERE agreement_id=?',
@@ -176,7 +197,9 @@ const collectCombinedPayment = async ({
     const debtPaymentResults = [];
     for (const item of normalizedDebtPayments) {
       const agreement = agreementRows.find(row => Number(row.agreement_id) === item.agreement_id);
-      const remaining = money(money(agreement.remaining_amount) - item.amount);
+      const installmentAmount = invoicedInstallments.find(i=>Number(i.agreement_id)===item.agreement_id)?.amount || 0;
+      const remaining = money(money(agreement.remaining_amount) - item.amount - money(installmentAmount));
+      if (remaining < 0) throw httpError('El convenio no tiene saldo suficiente para este cobro',409);
       const [debtResult] = await connection.query(
         `INSERT INTO debt_payments
          (collection_id, agreement_id, system_user_id, amount_paid, status, payment_date,
@@ -193,14 +216,15 @@ const collectCombinedPayment = async ({
       );
     }
 
+    const receiptSnapshot = await require('./collectionReceiptsModel').readCollectionReceipt(connection, collectionId, false);
     await connection.query(
       `INSERT INTO financial_audit_log
        (system_user_id, action, entity_type, entity_id, after_json)
        VALUES (?, 'COLLECTION_POSTED', 'payment_collection', ?, ?)`,
-      [systemUserId, collectionId, JSON.stringify({ invoiceIds: invoices, debtPayments: normalizedDebtPayments, ...tender })]
+      [systemUserId, collectionId, JSON.stringify({ invoiceIds: invoices, debtPayments: normalizedDebtPayments, ...tender, receipt_snapshot: receiptSnapshot })]
     );
     await connection.commit();
-    return { collection_id: collectionId, ...tender, debt_payment_ids: debtPaymentIds,
+    return { collection_id: collectionId, invoice_ids: invoices, ...tender, debt_payment_ids: debtPaymentIds,
       debt_payments: debtPaymentResults, idempotency_key: key };
   } catch (error) {
     await connection.rollback();

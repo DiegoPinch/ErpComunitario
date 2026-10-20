@@ -28,6 +28,8 @@ const collectCombinedPayment = async (req, res, next) => {
       accountId: req.body.account_id ?? null,
       referenceNumber: req.body.reference_number || null,
       idempotencyKey: req.body.idempotency_key,
+      expectedTotal: req.body.expected_total,
+      expectedUserId: req.body.user_id,
       systemUserId: req.user.id
     });
     res.status(result.idempotent ? 200 : 201).json({ message: 'Cobro registrado correctamente', ...result });

@@ -307,7 +307,7 @@ export class IngresoLecturas implements OnInit {
         this.messageService.add({
           severity: 'error',
           summary: 'Error',
-          detail: 'No se pudo guardar la lectura.'
+          detail: err.error?.message || err.error?.error || 'No se pudo guardar la lectura.'
         });
         this.cdr.detectChanges();
       }

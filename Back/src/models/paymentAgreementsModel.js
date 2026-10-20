@@ -13,7 +13,12 @@ const getAllAgreements = async () => {
 };
 
 const getAgreementsByUserId = async (user_id) => {
-    const [rows] = await pool.query('SELECT * FROM payment_agreements WHERE user_id = ? ORDER BY created_at DESC', [user_id]);
+    const [rows] = await pool.query(`SELECT pa.*,
+      pa.remaining_amount - COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot,ac.amount))
+        FROM invoice_concept ic JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
+        JOIN invoices i ON i.invoice_id=ic.invoice_id
+        WHERE ic.agreement_id=pa.agreement_id AND i.status='pending'),0) AS available_direct_amount
+      FROM payment_agreements pa WHERE user_id = ? ORDER BY created_at DESC`, [user_id]);
     return rows;
 };
 

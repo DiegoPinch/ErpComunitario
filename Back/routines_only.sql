@@ -146,7 +146,7 @@ BEGIN
           INTO v_existing_reading_id, v_old_amount
           FROM readings
           WHERE meter_id = p_meter_id
-            AND month_year = p_billing_month
+            AND month_year = p_billing_month COLLATE utf8mb4_unicode_ci
           LIMIT 1;
 
           -- 2. Buscar factura
@@ -154,7 +154,7 @@ BEGIN
           INTO v_invoice_id, v_invoice_status
           FROM invoices
           WHERE user_id = p_user_id
-            AND billing_month = p_billing_month
+            AND billing_month = p_billing_month COLLATE utf8mb4_unicode_ci
             AND invoice_type = 'water'
           LIMIT 1;
 
@@ -174,7 +174,7 @@ BEGIN
           INTO v_prev_reading
           FROM readings
           WHERE meter_id = p_meter_id
-            AND month_year < p_billing_month
+            AND month_year < p_billing_month COLLATE utf8mb4_unicode_ci
           ORDER BY month_year DESC
           LIMIT 1;
 
@@ -189,7 +189,7 @@ BEGIN
           SELECT rate_id, unit_price, base_limit, excess_price
           INTO v_rate_id, v_unit_price, v_base_limit, v_excess_price
           FROM rates
-          WHERE meter_type = v_meter_type
+          WHERE meter_type = v_meter_type COLLATE utf8mb4_unicode_ci
             AND start_date <= LAST_DAY(CONCAT(p_billing_month, '-01'))
             AND (end_date IS NULL OR end_date >= CONCAT(p_billing_month, '-01'))
           ORDER BY start_date DESC, rate_id DESC
@@ -219,7 +219,7 @@ BEGIN
                       (invoice_id, concept_id, description_snapshot, amount_snapshot, concept_type_snapshot)
                   SELECT v_invoice_id, concept_id, description, amount, concept_type
                   FROM additional_concepts
-                  WHERE application_month = p_billing_month
+                  WHERE application_month = p_billing_month COLLATE utf8mb4_unicode_ci
                     AND applies_to = 'all';
               END IF;
           END IF;

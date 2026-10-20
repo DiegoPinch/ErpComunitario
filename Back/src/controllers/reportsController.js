@@ -1,5 +1,6 @@
 const reportsModel = require('../models/reportsModel');
 const PDFDocument = require('pdfkit');
+const { drawReportHeader } = require('../utils/reportHeader');
 
 /**
  * Helper para formatear valores monetarios con formato internacional (puntos para decimales y comas para miles)
@@ -55,8 +56,7 @@ const generatePDF = (res, title, data, columns, period = null, totalKey = null) 
     // --- DISEÑO PROFESIONAL ---
 
     // Header: Nombre de la Empresa y Logo (Simulado)
-    doc.fillColor('#1d4ed8').fontSize(20).text('JUNTA ADMINISTRADORA DE AGUA POTABLE COMUNIDAD CHALUAPAMBA', { align: 'center' });
-    doc.fontSize(10).fillColor('#64748b').text('Gestión Eficiente y Transparente', { align: 'center' });
+    drawReportHeader(doc, 'Gestión Eficiente y Transparente');
     doc.moveDown(1.5);
 
     // Título del Reporte (Fondo Dinámico)
@@ -488,8 +488,7 @@ const getCashBalance = async (req, res, next) => {
             doc.pipe(res);
 
             // ================= HEADER GENERAL =================
-            doc.fillColor('#1d4ed8').fontSize(20).text('JUNTA ADMINISTRADORA DE AGUA POTABLE COMUNIDAD CHALUAPAMBA', { align: 'center' });
-            doc.fontSize(10).fillColor('#64748b').text('Gestión Eficiente y Transparente', { align: 'center' });
+            drawReportHeader(doc, 'Gestión Eficiente y Transparente');
             doc.moveDown(1.5);
             
             const titleY = doc.y;
@@ -680,8 +679,7 @@ const getBankReport = async (req, res, next) => {
             };
 
             // ================= HEADER GENERAL =================
-            doc.fillColor('#1d4ed8').fontSize(18).text('JUNTA ADMINISTRADORA DE AGUA POTABLE COMUNIDAD CHALUAPAMBA', { align: 'center' });
-            doc.fontSize(10).fillColor('#64748b').text('Gestión Eficiente y Transparente', { align: 'center' });
+            drawReportHeader(doc, 'Gestión Eficiente y Transparente');
             doc.moveDown(1.2);
             
             const titleY = doc.y;

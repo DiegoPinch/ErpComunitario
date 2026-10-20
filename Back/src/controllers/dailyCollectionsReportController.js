@@ -1,5 +1,6 @@
 const reportsModel = require('../models/reportsModel');
 const PDFDocument = require('pdfkit');
+const { drawReportHeader } = require('../utils/reportHeader');
 const pool = require('../config/db');
 
 const formatDate = (dateStr) => {
@@ -303,8 +304,7 @@ const getDailyCollections = async (req, res, next) => {
         doc.pipe(res);
 
         // Header General
-        doc.fillColor('#1d4ed8').fontSize(16).text('JUNTA ADMINISTRADORA DE AGUA POTABLE COMUNIDAD CHALUAPAMBA', { align: 'center' });
-        doc.fontSize(10).fillColor('#64748b').text('Control Financiero y Arqueo de Caja', { align: 'center' });
+        drawReportHeader(doc, 'Control Financiero y Arqueo de Caja');
         doc.moveDown(1.2);
 
         // Título del Reporte

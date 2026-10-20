@@ -12,6 +12,7 @@ export interface PaymentAgreement {
   number_of_installments: number;
   installment_amount?: number;
   remaining_amount?: number;
+  available_direct_amount?: number;
   start_month: string;
   status?: string;
   created_at?: string;

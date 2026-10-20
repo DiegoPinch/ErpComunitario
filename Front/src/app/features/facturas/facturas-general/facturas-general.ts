@@ -1,5 +1,9 @@
 import { ConfirmService } from '../../../shared/components/confirm-dialog/confirm.service';
-import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
+import { forkJoin } from 'rxjs';
+import { CollectionQuote, PendingCollection } from '../../../core/models/collection.model';
+import { CollectionAttemptService } from '../../../core/services/collection-attempt.service';
+import { PdfPreview } from '../../../shared/components/pdf-preview/pdf-preview';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ListboxModule } from 'primeng/listbox';
@@ -34,19 +38,36 @@ import { TableAction } from '../../../shared/components/tables/custom-table/tabl
     CheckboxModule,
     ToastModule,
     CustomTable,
-    SelectModule
+    SelectModule,
+    PdfPreview
   ],
   providers: [MessageService],
   templateUrl: './facturas-general.html',
   styleUrl: './facturas-general.css'
 })
-export class FacturasGeneral implements OnInit {
+export class FacturasGeneral implements OnInit, OnDestroy {
   private cdr = inject(ChangeDetectorRef);
   private invoicesService = inject(InvoicesService);
   private agreementsService = inject(PaymentAgreementsService);
   private bankAccountService = inject(BankAccountsService);
   private messageService = inject(MessageService);
   private confirmationService = inject(ConfirmService);
+
+  private attempts = inject(CollectionAttemptService);
+  pendingCollection: PendingCollection | null = null;
+  quote: CollectionQuote | null = null;
+  quoteLoading = false;
+  loadingUser = false;
+  recoveryError = '';
+  receiptError = '';
+  receiptLoading = false;
+  lastCollectionId: number | null = null;
+  collectionHistory: any[] = [];
+  showCollections = false;
+  showReceipt = false;
+  receiptUrl = '';
+  private userLoadVersion = 0;
+  get collectionBlocked() {return this.paymentProcessing || this.quoteLoading || this.loadingUser || !!this.pendingCollection || !!this.recoveryError;}
 
   users: any[] = [];
   selectedUser: any | null = null;
@@ -119,6 +140,8 @@ export class FacturasGeneral implements OnInit {
   ];
 
   ngOnInit(): void {
+    try { this.pendingCollection = this.attempts.read(); }
+    catch(error) {this.recoveryError = (error as Error).message;}
     this.loadPendingUsers();
     this.loadAccounts();
   }
@@ -146,35 +169,46 @@ export class FacturasGeneral implements OnInit {
     this.stats.users_with_debt = this.users.filter(u => u.pending_count > 0).length;
   }
 
+  ngOnDestroy() {if(this.receiptUrl) URL.revokeObjectURL(this.receiptUrl);}
+
   onSelectUser(event: any) {
     const user = event.value;
-    if (!user) {
-      this.selectedUser = null;
-      this.selectedInvoices = [];
-      this.userDebts = [];
-      this.selectedDebts = [];
-      return;
-    }
-
-    // Load Invoices
-    this.invoicesService.getUserInvoices(user.user_id).subscribe(invoices => {
-      this.selectedUser = { ...user, invoices };
-      this.prepareFormattedInvoices(invoices);
-      this.selectedInvoices = [];
-
-      const firstPending = invoices.find(i => i.status === 'pending');
-      if (firstPending) {
-        this.selectedInvoices = [firstPending];
-        this.loadInvoiceDetailsIfNeeded(firstPending);
-      }
-
-      // Load Debts
-      this.agreementsService.getByUser(user.user_id).subscribe(debts => {
-        this.userDebts = debts.filter(d => d.status === 'active');
-        this.selectedDebts = []; // reset
+    const version = ++this.userLoadVersion;
+    this.selectedInvoices = [];
+    this.selectedDebts = [];
+    this.userDebts = [];
+    this.rawInputValues = {};
+    this.collectionHistory = [];
+    this.selectedUser = user ? {...user,invoices:[]} : null;
+    if (!user) {this.loadingUser=false;return;}
+    this.loadingUser = true;
+    forkJoin({invoices:this.invoicesService.getUserInvoices(user.user_id),
+      debts:this.agreementsService.getByUser(user.user_id),
+      collections:this.invoicesService.getUserCollections(user.user_id)}).subscribe({
+      next:({invoices,debts,collections})=>{
+        if(version !== this.userLoadVersion) return;
+        this.selectedUser = {...user,invoices};
+        this.prepareFormattedInvoices(invoices);
+        this.userDebts = debts.filter(d=>d.status==='active');
+        this.collectionHistory = collections;
+        const firstPending = invoices.find(i=>i.status==='pending' && Number(i.total_amount)>0);
+        this.selectedInvoices = firstPending ? [firstPending] : [];
+        if(firstPending) this.loadInvoiceDetailsIfNeeded(firstPending);
+        this.loadingUser=false;
         this.cdr.detectChanges();
-      });
+      },
+      error:err=>{
+        if(version !== this.userLoadVersion) return;
+        this.loadingUser=false;
+        this.selectedUser=null;
+        this.messageService.add({severity:'error',summary:'No se cargó el usuario',detail:this.errorMessage(err)});
+        this.cdr.detectChanges();
+      }
     });
+  }
+
+  debtAvailable(debt:PaymentAgreement):number {
+    return Math.max(0,Number(debt.available_direct_amount ?? debt.remaining_amount ?? 0));
   }
 
   prepareFormattedInvoices(invoices: Invoice[]) {
@@ -182,7 +216,7 @@ export class FacturasGeneral implements OnInit {
       invoice_id_display: `#${inv.invoice_id}`,
       billing_month_display: this.formatMonth(inv.billing_month),
       issue_date_display: new Date(inv.issue_date).toLocaleDateString('es-ES'),
-      total_amount_display: `$${inv.total_amount.toFixed(2)}`,
+      total_amount_display: `$${Number(inv.total_amount).toFixed(2)}`,
       status_display: inv.status === 'paid' ? 'PAGADA' : 'PENDIENTE',
       original: inv
     }));
@@ -198,7 +232,7 @@ export class FacturasGeneral implements OnInit {
 
   getDebtPaymentAmount(debt: PaymentAgreement): number {
     const found = this.selectedDebts.find(d => d.agreement.agreement_id === debt.agreement_id);
-    return found ? found.amountToPay : Number(debt.remaining_amount);
+    return found ? found.amountToPay : this.debtAvailable(debt);
   }
 
   onCardClick(invoice: Invoice) {
@@ -218,13 +252,14 @@ export class FacturasGeneral implements OnInit {
   }
 
   toggleDebtSelection(debt: PaymentAgreement) {
+    if(this.collectionBlocked || this.debtAvailable(debt)<=0) return;
     if (this.isDebtSelected(debt)) {
       this.selectedDebts = this.selectedDebts.filter(d => d.agreement.agreement_id !== debt.agreement_id);
       if (debt.agreement_id !== undefined) {
         delete this.rawInputValues[debt.agreement_id];
       }
     } else {
-      this.selectedDebts.push({ agreement: debt, amountToPay: Number(debt.remaining_amount) });
+      this.selectedDebts.push({ agreement: debt, amountToPay: this.debtAvailable(debt) });
     }
     this.cdr.detectChanges();
   }
@@ -265,7 +300,7 @@ export class FacturasGeneral implements OnInit {
       amount = 0;
     }
     
-    const maxVal = Number(debt.remaining_amount);
+    const maxVal = this.debtAvailable(debt);
     if (amount > maxVal) {
       amount = maxVal;
       cleanValue = maxVal.toString();
@@ -305,15 +340,15 @@ export class FacturasGeneral implements OnInit {
   }
 
   get totalSelectedInvoicesAmount(): number {
-    return this.selectedInvoices.reduce((acc, inv) => acc + inv.total_amount, 0);
+    return this.roundMoney(this.selectedInvoices.reduce((acc, inv) => acc + Number(inv.total_amount), 0));
   }
 
   get totalSelectedDebtsAmount(): number {
-    return this.selectedDebts.reduce((acc, debt) => acc + debt.amountToPay, 0);
+    return this.roundMoney(this.selectedDebts.reduce((acc, debt) => acc + Number(debt.amountToPay), 0));
   }
 
   get totalSelectedAmount(): number {
-    return this.totalSelectedInvoicesAmount + this.totalSelectedDebtsAmount;
+    return this.roundMoney(this.totalSelectedInvoicesAmount + this.totalSelectedDebtsAmount);
   }
 
   get totalConsumptionAmount(): number {
@@ -361,29 +396,36 @@ export class FacturasGeneral implements OnInit {
   }
 
   getTotalDebt(user: any): number {
-    const invoicesDebt = parseFloat(user.total_debt) || 0;
-    const debtsAmount = this.userDebts.reduce((acc, d) => acc + Number(d.remaining_amount), 0);
-    return invoicesDebt + debtsAmount;
+    const invoicesDebt = (user?.invoices || []).filter((i:Invoice)=>i.status==='pending')
+      .reduce((sum:number,i:Invoice)=>sum+Number(i.total_amount),0);
+    return this.roundMoney(invoicesDebt + this.userDebts.reduce((sum,d)=>sum+this.debtAvailable(d),0));
   }
 
-  onCollectPayment() {
-    if (this.selectedInvoices.length === 0 && this.selectedDebts.length === 0) return;
-    this.invoicesToCollect = this.selectedInvoices.map(i => i.invoice_id);
-    this.totalToPay = this.totalSelectedAmount;
-    this.openPaymentDialog();
-  }
+  onCollectPayment() {if(this.allSelectedPending) this.prepareCollection(false);}
+  onCollectAllPayments() {this.prepareCollection(true);}
 
-  onCollectAllPayments() {
-    if (!this.selectedUser) return;
-    const pendingInvoices = this.selectedUser.invoices.filter((i: any) => i.status === 'pending');
-    
-    this.invoicesToCollect = pendingInvoices.map((i: any) => i.invoice_id);
-    
-    // Select all debts
-    this.selectedDebts = this.userDebts.map(d => ({ agreement: d, amountToPay: Number(d.remaining_amount) }));
-    
-    this.totalToPay = this.getTotalDebt(this.selectedUser);
-    this.openPaymentDialog();
+  private prepareCollection(all:boolean) {
+    if(this.collectionBlocked || !this.selectedUser) return;
+    this.quoteLoading=true;
+    const userId=this.selectedUser.user_id;
+    this.invoicesService.getCollectionQuote({user_id:userId,all,
+      invoice_ids:all ? [] : this.selectedInvoices.map(i=>i.invoice_id),
+      debt_payments:all ? [] : this.selectedDebts.map(d=>({agreement_id:d.agreement.agreement_id!,amount:d.amountToPay}))
+    }).subscribe({
+      next:quote=>{
+        this.quoteLoading=false;
+        if(this.selectedUser?.user_id!==userId) return;
+        this.quote=quote;
+        this.invoicesToCollect=quote.invoice_ids;
+        this.totalToPay=quote.total;
+        this.openPaymentDialog();
+      },
+      error:err=>{
+        this.quoteLoading=false;
+        this.messageService.add({severity:'error',summary:'Revise la selección',detail:this.errorMessage(err)});
+        this.cdr.markForCheck();
+      }
+    });
   }
 
   openPaymentDialog() {
@@ -399,7 +441,7 @@ export class FacturasGeneral implements OnInit {
 
   calculateChange() {
     if (this.amountReceived !== null) {
-      this.changeAmount = Math.max(0, this.amountReceived - this.totalToPay);
+      this.changeAmount = this.roundMoney(Math.max(0, this.amountReceived - this.totalToPay));
     } else {
       this.changeAmount = 0;
     }
@@ -414,7 +456,7 @@ export class FacturasGeneral implements OnInit {
   }
 
   onConfirmPayment() {
-    if (this.paymentProcessing || !this.showPaymentDialog) return;
+    if (this.paymentProcessing || !this.showPaymentDialog || !this.quote || this.pendingCollection) return;
     if (!Number.isFinite(this.totalToPay) || this.totalToPay <= 0) return;
     if (this.paymentMethod === 'cash') {
       if (this.amountReceived === null || !Number.isFinite(this.amountReceived) || this.amountReceived < this.totalToPay) {
@@ -435,62 +477,89 @@ export class FacturasGeneral implements OnInit {
       return;
     }
 
-    const idempotencyKey = crypto.randomUUID();
-    this.paymentProcessing = true;
-    this.invoicesService.collectCombinedPayment({
-      invoice_ids: this.invoicesToCollect,
-      debt_payments: this.selectedDebts.map(debt => ({
-        agreement_id: debt.agreement.agreement_id!,
-        amount: debt.amountToPay
-      })),
-      amount_tendered: this.amountReceived || this.totalToPay,
-      payment_method: this.paymentMethod,
-      account_id: this.accountId,
-      reference_number: this.referenceNumber || null,
-      idempotency_key: idempotencyKey
-    }).subscribe({
-      next: (result: any) => {
-        this.paymentProcessing = false;
-        this.cdr.markForCheck();
-        // Print Receipts
-        if (this.invoicesToCollect.length > 0) {
-          this.invoicesService.printReceipt(this.invoicesToCollect).subscribe();
+    const attempt:PendingCollection = {
+      customer:this.quote.customer,
+      request:{user_id:this.quote.user_id, invoice_ids:[...this.quote.invoice_ids],
+        debt_payments:this.quote.debt_payments.map(d=>({...d})),
+        expected_total:this.quote.total,amount_tendered:this.amountReceived || this.totalToPay,
+        payment_method:this.paymentMethod,account_id:this.paymentMethod==='cash'?null:this.accountId,
+        reference_number:this.referenceNumber || null,idempotency_key:this.attempts.newKey()}
+    };
+    try {this.attempts.save(attempt);this.pendingCollection=attempt;}
+    catch(error) {
+      this.messageService.add({severity:'error',summary:'No se inició el cobro',detail:(error as Error).message});
+      return;
+    }
+    this.submitPendingCollection();
+  }
+
+  retryPendingCollection() {if(this.pendingCollection && !this.paymentProcessing) this.submitPendingCollection();}
+
+  private submitPendingCollection() {
+    const attempt=this.pendingCollection;
+    if(!attempt || this.paymentProcessing) return;
+    this.paymentProcessing=true;
+    this.invoicesService.collectCombinedPayment(attempt.request).subscribe({
+      next:result=>{
+        this.paymentProcessing=false;
+        if(!Number.isSafeInteger(Number(result.collection_id)) || Number(result.collection_id)<=0) {
+          this.showPaymentDialog=false;
+          this.messageService.add({severity:'error',summary:'Respuesta incompleta',detail:'Verifique el mismo cobro con el botón de recuperación.'});
+          this.cdr.markForCheck();return;
         }
-
-        let printDelay = this.invoicesToCollect.length > 0 ? 1000 : 0;
-        (result.debt_payment_ids || []).forEach((paymentId: number) => {
-          if (paymentId) {
-            setTimeout(() => {
-              this.agreementsService.printReceipt(paymentId).subscribe();
-            }, printDelay);
-            printDelay += 1000;
-          }
-        });
-
-        this.showPaymentDialog = false;
-        this.amountReceived = 0;
-        this.changeAmount = 0;
-        this.selectedInvoices = [];
-        this.selectedDebts = [];
-
-        this.messageService.add({
-          severity: 'success',
-          summary: 'Cobro Exitoso',
-          detail: 'Se ha registrado el pago correctamente.'
-        });
-
+        this.lastCollectionId=Number(result.collection_id);
+        this.clearPendingCollection();
+        this.showPaymentDialog=false;
+        this.quote=null;
+        this.selectedInvoices=[];
+        this.selectedDebts=[];
+        this.messageService.add({severity:'success',summary:`Cobro #${result.collection_id} registrado`,
+          detail:`Total $${Number(result.totalDue).toFixed(2)}. El comprobante completo está disponible para imprimir o descargar.`});
+        this.onOpenCollectionReceipt(this.lastCollectionId);
         this.refreshData();
       },
-      error: (err) => {
-        this.paymentProcessing = false;
+      error:err=>{
+        this.paymentProcessing=false;
+        this.showPaymentDialog=false;
+        // Una respuesta perdida no prueba que el pago falló: conservar la misma solicitud.
+        const definiteRejection=[400,404,409,422].includes(err.status) && typeof (err.error?.error || err.error?.message)==='string';
+        if(definiteRejection) {this.clearPendingCollection();this.quote=null;this.refreshData();}
+        this.messageService.add({severity:'error',summary:definiteRejection?'Cobro no aceptado':'Cobro pendiente de verificar',
+          detail:definiteRejection?this.errorMessage(err):'No se confirmó la respuesta. Use Verificar / reintentar; se enviará el mismo cobro sin duplicarlo.'});
         this.cdr.markForCheck();
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Error',
-          detail: 'Hubo un error al procesar el cobro combinado.'
-        });
       }
     });
+  }
+
+  private clearPendingCollection() {
+    try {this.attempts.clear(this.pendingCollection!.request.idempotency_key);this.pendingCollection=null;this.recoveryError='';}
+    catch {this.recoveryError='El cobro se resolvió, pero no se pudo limpiar la recuperación local. Revise el historial.';}
+  }
+
+  onOpenCollectionReceipt(collectionId:number) {
+    if(this.receiptLoading) return;
+    this.lastCollectionId=collectionId;
+    this.receiptLoading=true;
+    this.receiptError='';
+    this.invoicesService.getCollectionReceipt(collectionId).subscribe({
+      next:blob=>{
+        if(this.receiptUrl) URL.revokeObjectURL(this.receiptUrl);
+        this.receiptUrl=URL.createObjectURL(blob);
+        this.receiptLoading=false;
+        this.showReceipt=true;
+        this.cdr.markForCheck();
+      },
+      error:()=>{
+        this.receiptLoading=false;
+        this.receiptError=`El cobro #${collectionId} está registrado. No se pudo cargar el PDF; puede reintentarlo aquí o desde el historial sin volver a cobrar.`;
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private roundMoney(value:number) {return Math.round((value+Number.EPSILON)*100)/100;}
+  private errorMessage(error:any):string {
+    return error?.error?.error || error?.error?.message || 'No se pudo completar la consulta. Inténtelo nuevamente.';
   }
 
   refreshData() {

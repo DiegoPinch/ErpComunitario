@@ -376,14 +376,15 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
             p.account_id,
             p.reference_number,
             p.invoice_amount as amount,
-            CAST(i.billing_month AS CHAR) as accounting_month,
+            CAST(i.billing_month AS CHAR) as billing_month,
             COALESCE((SELECT SUM(r.amount) FROM readings r WHERE r.invoice_id = i.invoice_id), 0) as water_component,
             COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount)) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) = 'fine'), 0) as fine_component,
             COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount)) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) != 'fine'), 0) as additional_component,
             i.total_amount,
             CAST(i.invoice_type AS CHAR) as invoice_type,
             CAST(ba.bank_name AS CHAR) as bank_name,
-            CAST(NULL AS CHAR) as agreement_desc
+            CAST(NULL AS CHAR) as agreement_desc,
+            p.payment_id as movement_id
         FROM payments p
         JOIN invoices i ON p.invoice_id = i.invoice_id
         JOIN users u ON i.user_id = u.user_id
@@ -400,14 +401,15 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
             dp.account_id,
             dp.reference_number,
             dp.amount_paid as amount,
-            DATE_FORMAT(dp.payment_date, '%Y-%m') as accounting_month,
+            CAST(NULL AS CHAR) as billing_month,
             0 as water_component,
             0 as fine_component,
             0 as additional_component,
             dp.amount_paid as total_amount,
             CAST('legacy_debt' AS CHAR) as invoice_type,
             CAST(ba.bank_name AS CHAR) as bank_name,
-            CAST(pa.description AS CHAR) as agreement_desc
+            CAST(pa.description AS CHAR) as agreement_desc,
+            dp.debt_payment_id as movement_id
         FROM debt_payments dp
         JOIN payment_agreements pa ON dp.agreement_id = pa.agreement_id
         JOIN users u ON pa.user_id = u.user_id
@@ -424,14 +426,15 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
             oi.account_id,
             oi.reference_number,
             oi.amount as amount,
-            DATE_FORMAT(oi.income_date, '%Y-%m') as accounting_month,
+            CAST(NULL AS CHAR) as billing_month,
             0 as water_component,
             0 as fine_component,
             0 as additional_component,
             oi.amount as total_amount,
             CAST('other_income' AS CHAR) as invoice_type,
             CAST(ba.bank_name AS CHAR) as bank_name,
-            CAST(NULL AS CHAR) as agreement_desc
+            CAST(NULL AS CHAR) as agreement_desc,
+            oi.income_id as movement_id
         FROM other_incomes oi
         LEFT JOIN bank_accounts ba ON oi.account_id = ba.account_id
         WHERE oi.status='posted' AND oi.income_date >= ? AND oi.income_date <= ?

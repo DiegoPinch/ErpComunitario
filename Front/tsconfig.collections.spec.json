@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "include": [
+    "src/**/*.d.ts",
+    "src/app/features/facturas/facturas-general/facturas-general.spec.ts",
+    "src/app/core/services/collection-attempt.service.spec.ts"
+  ]
+}

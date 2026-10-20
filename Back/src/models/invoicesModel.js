@@ -20,7 +20,7 @@ const getPendingUsersSummary = async () => {
         COUNT(invoice_id) as pending_count,
         SUM(total_amount) as total_debt
       FROM invoices 
-      WHERE status = 'pending'
+      WHERE status = 'pending' AND total_amount > 0
       GROUP BY user_id
     ) inv ON u.user_id = inv.user_id
     WHERE mh.user_id IS NOT NULL OR inv.pending_count > 0
