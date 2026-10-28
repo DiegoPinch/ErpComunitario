@@ -1,4 +1,3 @@
-import { ConfirmService } from '../../../shared/components/confirm-dialog/confirm.service';
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
@@ -13,11 +12,13 @@ import { CustomTable } from '../../../shared/components/tables/custom-table/cust
 import { User } from '../../../core/models/user.model';
 import { TableAction } from '../../../shared/components/tables/custom-table/table-action.model';
 import { cedulaEcuadorValidator } from '../../../shared/utils/cedula.validator';
+import { UserLifecycle } from '../user-lifecycle/user-lifecycle';
+import { RouterLink } from '@angular/router';
 
 @Component({
   selector: 'app-lista-usuarios',
   imports: [
-    CommonModule,
+    CommonModule, UserLifecycle, RouterLink,
     ReactiveFormsModule,
     CustomTable,
     ButtonModule,
@@ -32,12 +33,19 @@ import { cedulaEcuadorValidator } from '../../../shared/utils/cedula.validator';
 export class ListaUsuarios implements OnInit {
   private userService = inject(UserService);
   private fb = inject(FormBuilder);
-  private confirmationService = inject(ConfirmService);
   private messageService = inject(MessageService);
 
   users$!: Observable<User[]>;
   cols: any[] = [];
   actions: TableAction[] = [];
+  lifecycleId: number | null = null;
+  lifecycleVisible = false;
+  lifecycleAction: 'withdraw' | 'history' = 'withdraw';
+  openLifecycle(user: User, action: 'withdraw' | 'history') {
+    this.lifecycleId = user.user_id!;
+    this.lifecycleAction = action;
+    this.lifecycleVisible = true;
+  }
 
   // Estado del Modal
   displayDialog: boolean = false;
@@ -75,6 +83,10 @@ export class ListaUsuarios implements OnInit {
   loadUsers() {
     this.users$ = this.userService.getUsers();
   }
+  onWithdrawalSaved() {
+    this.loadUsers();
+    this.messageService.add({severity:'success',summary:'Retiro registrado',detail:'Puede consultar la deuda y el historial en la pestaña Retirados.'});
+  }
 
   setupColumns() {
     this.cols = [
@@ -97,11 +109,15 @@ export class ListaUsuarios implements OnInit {
         command: (row: User) => this.onEdit(row)
       },
       {
-        label: 'Eliminar',
-        icon: 'pi pi-trash',
+        label: 'Registrar retiro',
+        icon: 'pi pi-user-minus',
         styleClass: 'p-button-text p-button-danger',
-        tooltip: 'Eliminar Usuario',
-        command: (row: User) => this.onDelete(row)
+        tooltip: 'Retirar conservando las deudas e historial',
+        command: (row: User) => this.openLifecycle(row, 'withdraw')
+      },
+      {
+        label: 'Historial de servicio', icon: 'pi pi-history',
+        command: (row: User) => this.openLifecycle(row, 'history')
       }
     ];
   }
@@ -121,29 +137,6 @@ export class ListaUsuarios implements OnInit {
     this.userForm.get('national_id')?.disable();
     this.dialogTitle = 'Editar Usuario';
     this.displayDialog = true;
-  }
-
-  onDelete(user: User) {
-    if (!user.user_id) return;
-
-    this.confirmationService.confirm({
-      message: `¿Está seguro de eliminar a ${user.last_name} ${user.first_name}?`,
-      header: 'Confirmar Eliminación',
-      acceptLabel: 'Sí, Eliminar',
-      rejectLabel: 'Cancelar',
-      accept: () => {
-        this.userService.deleteUser(user.user_id!).subscribe({
-          next: () => {
-            this.messageService.add({ severity: 'success', summary: 'Confirmado', detail: 'Usuario eliminado correctamente' });
-            this.loadUsers();
-          },
-          error: (err) => {
-            this.messageService.add({ severity: 'error', summary: 'Error', detail: 'No se pudo eliminar el usuario' });
-            console.error(err);
-          }
-        });
-      }
-    });
   }
 
   saveUser() {

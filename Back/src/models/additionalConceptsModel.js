@@ -53,6 +53,8 @@ const updateConcept = async (id, concept) => {
   try {
     await connection.beginTransaction();
     await lockFinancialLedger(connection);
+    const [linked]=await connection.query('SELECT invoice_id FROM invoice_concept WHERE concept_id=?',[id]);
+    for(const i of linked)await require('../utils/invoiceCredit').assertNoAdvance(connection,i.invoice_id);
     const [current] = await connection.query('SELECT * FROM additional_concepts WHERE concept_id=? FOR UPDATE', [id]);
     if (!current.length) {
       await connection.commit();
@@ -116,6 +118,7 @@ const deleteConcept = async (id) => {
       throw Object.assign(new Error('No se puede eliminar: este rubro forma parte de facturas cobradas.'), { status: 409 });
     }
     const [affectedInvoices] = await connection.query('SELECT invoice_id FROM invoice_concept WHERE concept_id=? FOR UPDATE', [id]);
+    for(const i of affectedInvoices)await require('../utils/invoiceCredit').assertNoAdvance(connection,i.invoice_id);
     await connection.query('DELETE FROM invoice_concept WHERE concept_id=?', [id]);
     const [result] = await connection.query('DELETE FROM additional_concepts WHERE concept_id=?', [id]);
     for (const invoice of affectedInvoices) await connection.query('CALL sp_update_invoice_total(?)', [invoice.invoice_id]);
@@ -139,7 +142,7 @@ const getAssignedUsers = async (conceptId) => {
       u.national_id,
       i.billing_month,
       i.status as invoice_status,
-      ac.amount
+      COALESCE(ic.amount_snapshot,ac.amount) AS amount
     FROM invoice_concept ic
     JOIN invoices i ON ic.invoice_id = i.invoice_id
     JOIN users u ON i.user_id = u.user_id

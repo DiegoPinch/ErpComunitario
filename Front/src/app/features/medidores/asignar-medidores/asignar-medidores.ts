@@ -1,5 +1,6 @@
 import { ConfirmService } from '../../../shared/components/confirm-dialog/confirm.service';
 import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ListboxModule } from 'primeng/listbox';
@@ -52,6 +53,8 @@ export class AsignarMedidores implements OnInit {
   private confirmationService = inject(ConfirmService);
   private messageService = inject(MessageService);
   private cdr = inject(ChangeDetectorRef);
+  private route = inject(ActivatedRoute, { optional: true });
+  private linkedUserLoaded = false;
 
   // Datos
   users: User[] = [];
@@ -75,6 +78,7 @@ export class AsignarMedidores implements OnInit {
     this.assignmentForm = this.fb.group({
       meter_id: [null, Validators.required],
       user_id: [null, Validators.required],
+      opening_reading: [null, [Validators.required, Validators.min(0), Validators.pattern(/^\d+$/)]],
       assignment_date: [new Date(), Validators.required],
       assigned: [true]
     });
@@ -82,7 +86,7 @@ export class AsignarMedidores implements OnInit {
     this.quickSetupForm = this.fb.group({
       code: [{ value: '', disabled: true }, Validators.required],
       type: ['consumo', Validators.required],
-      initial_reading: [1, [Validators.required, Validators.min(1)]],
+      initial_reading: [0, [Validators.required, Validators.min(0), Validators.pattern(/^\d+$/)]],
       installation_date: [new Date(), Validators.required],
       user_id: [null, Validators.required],
       assignment_date: [new Date(), Validators.required]
@@ -157,6 +161,12 @@ export class AsignarMedidores implements OnInit {
         this.users = res.users;
         this.filteredUsers = res.users; // Initialize filtered list
         this.availableMeters = res.available;
+        const requestedId = Number(this.route?.snapshot.queryParamMap.get('user_id'));
+        if (requestedId > 0 && !this.linkedUserLoaded) {
+          this.linkedUserLoaded = true;
+          const requested = this.users.find(u => u.user_id === requestedId);
+          if (requested) this.onUserSelect(requested);
+        }
         this.loading = false;
         this.cdr.detectChanges();
       },
@@ -221,6 +231,7 @@ export class AsignarMedidores implements OnInit {
         this.assignmentForm.reset({
           user_id: this.selectedUser?.user_id,
           meter_id: null,
+          opening_reading: null,
           assignment_date: new Date(),
           assigned: true
         });
@@ -235,7 +246,7 @@ export class AsignarMedidores implements OnInit {
     if (!this.selectedUser) return;
     this.quickSetupForm.reset({
       type: 'consumo',
-      initial_reading: 1,
+      initial_reading: 0,
       installation_date: new Date(),
       assignment_date: new Date(),
       user_id: this.selectedUser.user_id
@@ -281,8 +292,8 @@ export class AsignarMedidores implements OnInit {
   saveAssignment() {
     if (this.assignmentForm.invalid) return;
 
-    // Se coge tal cual está sin formatos adicionales
     const formValue = this.assignmentForm.value;
+    if (formValue.assignment_date instanceof Date) formValue.assignment_date = this.formatDate(formValue.assignment_date);
 
     this.meterHistoryService.assignMeter(formValue).subscribe({
       next: () => {
@@ -305,17 +316,24 @@ export class AsignarMedidores implements OnInit {
       header: 'Confirmar Retiro',
       acceptLabel: 'Sí, Retirar',
       rejectLabel: 'Cancelar',
-      accept: () => {
-        this.meterHistoryService.removeAssignment(assignment.assignment_id!).subscribe({
+      inputLabel: 'Motivo del retiro (registre primero la lectura final del mes)',
+      inputMinLength: 5,
+      accept: (reason) => {
+        this.meterHistoryService.removeAssignment(assignment.assignment_id!, reason || '').subscribe({
           next: () => {
             this.messageService.add({ severity: 'success', summary: 'Éxito', detail: 'Medidor retirado del usuario' });
             this.loadAvailableMeters();
             if (this.selectedUser?.user_id) {
               this.loadUserAssignments(this.selectedUser.user_id);
             }
-          }
+          },
+          error: err => this.messageService.add({ severity: 'error', summary: 'No se retiró el medidor', detail: err.error?.error || 'No se pudo verificar el retiro. Actualice el historial.' })
         });
       }
     });
+  }
+  selectMeter(id: number) {
+    const meter = this.availableMeters.find(m => m.meter_id === id) as any;
+    this.assignmentForm.patchValue({ opening_reading: meter?.delivery_reading ?? null });
   }
 }

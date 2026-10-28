@@ -62,6 +62,7 @@ const voidIncome = async (incomeId, systemUserId, reason) => {
             return 0;
         }
         await assertAccountingDateOpen(connection, rows[0].income_date);
+        if(rows[0].advance_entry_id) throw Object.assign(new Error('Anule este ingreso desde Anticipos de socios para conservar su saldo'),{status:409});
         const [result] = await connection.query(
             "UPDATE other_incomes SET status='voided', voided_at=NOW(), voided_by=?, void_reason=? WHERE income_id=?",
             [systemUserId, String(reason).trim(), incomeId]

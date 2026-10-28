@@ -15,7 +15,7 @@ import { CardModule } from 'primeng/card';
 import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 import { Observable, map } from 'rxjs';
-import { MeetingsService, Meeting } from '../../../core/services/meetings.service';
+import { MeetingsService, Meeting, MonthCorrectionSummary } from '../../../core/services/meetings.service';
 import { FineConfigurationsService, FineConfiguration } from '../../../core/services/fine-configurations.service';
 import { CustomTable } from '../../../shared/components/tables/custom-table/custom-table';
 import { TableAction } from '../../../shared/components/tables/custom-table/table-action.model';
@@ -60,6 +60,19 @@ export class ListaReuniones implements OnInit {
   billingMonths: {value:string;label:string;disabled:boolean;reason:string|null}[] = [];
   financialLocked = false;
   monthsLoading = false;
+  correctionMeeting:Meeting|null=null;
+  correctionDialog=false;
+  correctionYear=new Date().getFullYear();
+  correctionMonth='';
+  correctionReason='';
+  correctionError='';
+  correctionBusy=false;
+  correctionMonthsLoading=false;
+  correctionMonths:{value:string;label:string;disabled:boolean;reason:string|null}[]=[];
+  correctionSummary:MonthCorrectionSummary|null=null;
+  private correctionVersion=0;
+  saving=false;
+  editingMeeting:Meeting|null=null;
   get hasBlockedMonths(): boolean {
     return this.billingMonths.some(month => Boolean(month.reason));
   }
@@ -70,7 +83,7 @@ export class ListaReuniones implements OnInit {
       next: months => {
         this.billingMonths = months;
         if (savedMonth && !months.some(m=>m.value===savedMonth)) {
-          this.billingMonths.push({value:savedMonth,label:`${savedMonth} (registrado)`,disabled:true,reason:null});
+          this.billingMonths.push({value:savedMonth,label:`${this.formatMonth(savedMonth)} (registrado)`,disabled:true,reason:null});
         }
         this.monthsLoading = false;
         this.cdr.markForCheck();
@@ -86,6 +99,7 @@ export class ListaReuniones implements OnInit {
     meeting_type: ['session', Validators.required],
     fine_config_id: [null, Validators.required],
     fine_amount: [0.00],
+    late_fine_amount: [1, [Validators.required, Validators.min(0), Validators.max(99999999.99)]],
     minutes: [''],
     notes: ['']
   });
@@ -114,7 +128,9 @@ export class ListaReuniones implements OnInit {
     this.meetings$ = this.meetingsService.getMeetings().pipe(
       map(meetings => meetings.map(m => ({
         ...m,
+        late_display: '$' + Number(m.late_fine_amount ?? 1).toFixed(2),
         date_display: this.formatDate(m.meeting_date),
+        month_display: this.formatMonth(m.application_month),
         type_display: m.meeting_type === 'minga' ? 'MINGA' : 'SESIÓN',
         amount_display: `$${parseFloat(m.fine_amount.toString()).toFixed(2)}`
       })))
@@ -151,14 +167,15 @@ export class ListaReuniones implements OnInit {
     this.cols = [
       { field: 'reason', header: 'Motivo / Asunto' },
       { field: 'date_display', header: 'Fecha' },
-      { field: 'application_month', header: 'Mes de la multa' },
+      { field: 'month_display', header: 'Mes de la multa' },
       {
         field: 'type_display',
         header: 'Tipo',
         type: 'tag',
         tagSeverity: (val: string) => val === 'MINGA' ? 'warning' : 'success'
       },
-      { field: 'amount_display', header: 'Tarifa de Multa' }
+      { field: 'amount_display', header: 'Inasistencia' },
+      { field: 'late_display', header: 'Atraso' }
     ];
   }
 
@@ -179,6 +196,13 @@ export class ListaReuniones implements OnInit {
         command: (row: Meeting) => this.editMeeting(row)
       },
       {
+        label: 'Corregir mes',
+        icon: 'pi pi-calendar',
+        styleClass: 'p-button-text p-button-info',
+        tooltip: 'Revisar y corregir el mes de las multas',
+        command: (row: Meeting) => this.openMonthCorrection(row)
+      },
+      {
         label: 'Eliminar',
         icon: 'pi pi-trash',
         styleClass: 'p-button-text p-button-danger',
@@ -194,16 +218,89 @@ export class ListaReuniones implements OnInit {
     return `${day}/${month}/${year}`;
   }
 
+  formatMonth(value:string):string {
+    if(!value) return 'Sin mes';
+    const [year,month]=value.split('-');
+    const names=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    return `${names[Number(month)-1] || month} ${year}`;
+  }
+
+  openMonthCorrection(meeting:Meeting) {
+    this.correctionMeeting=meeting;
+    this.correctionYear=Number(meeting.application_month?.slice(0,4)) || new Date().getFullYear();
+    this.correctionMonth='';this.correctionReason='';this.correctionError='';this.correctionSummary=null;
+    this.correctionDialog=true;
+    this.loadCorrectionMonths();
+  }
+
+  loadCorrectionMonths() {
+    const version=++this.correctionVersion;
+    this.correctionMonth='';this.correctionSummary=null;this.correctionError='';this.correctionMonths=[];
+    this.correctionMonthsLoading=true;
+    this.meetingsService.getCorrectionMonths(this.correctionYear).subscribe({
+      next:months=>{
+        if(version!==this.correctionVersion) return;
+        this.correctionMonths=months.map(m=>({...m,disabled:m.disabled || m.value===this.correctionMeeting?.application_month}));
+        this.correctionMonthsLoading=false;this.cdr.markForCheck();
+      },
+      error:err=>{
+        if(version!==this.correctionVersion) return;
+        this.correctionMonthsLoading=false;this.correctionError=err.error?.message || err.error?.error || 'No se pudieron cargar los meses.';
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  resetCorrectionReview() {this.correctionSummary=null;this.correctionError='';}
+
+  reviewMonthCorrection() {this.submitMonthCorrection(true);}
+  applyMonthCorrection() {if(this.correctionSummary) this.submitMonthCorrection(false);}
+  private submitMonthCorrection(preview:boolean) {
+    if(this.correctionBusy || this.correctionMonthsLoading || !this.correctionMeeting?.meeting_id) return;
+    if(this.correctionReason.trim().length<5 || !this.correctionMonths.some(m=>m.value===this.correctionMonth && !m.disabled)) {
+      this.correctionError='Seleccione un mes disponible y explique el motivo (mínimo 5 caracteres).';return;
+    }
+    this.correctionBusy=true;this.correctionError='';
+    this.meetingsService.correctMonth(this.correctionMeeting.meeting_id,{
+      from_month:this.correctionMeeting.application_month,to_month:this.correctionMonth,
+      reason:this.correctionReason.trim(),token:this.correctionSummary?.token
+    },preview).subscribe({
+      next:summary=>{
+        this.correctionBusy=false;
+        if(preview) this.correctionSummary=summary;
+        else {
+          this.correctionDialog=false;this.meetingDialog=false;this.loadMeetings();
+          this.showSuccess(`Mes corregido a ${this.formatMonth(summary.to_month)}. ${summary.fines} multas trasladadas.`);
+        }
+        this.cdr.markForCheck();
+      },
+      error:err=>{
+        this.correctionBusy=false;this.correctionSummary=null;
+        this.correctionError=err.error?.message || err.error?.error || 'No se confirmó la respuesta. Recargue el listado para comprobar el mes antes de reintentar.';
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private lockFinancialFields(locked:boolean) {
+    for(const name of ['application_month','meeting_date','meeting_type','fine_config_id','late_fine_amount']) {
+      const control=this.meetingForm.get(name);
+      if(locked) control?.disable({emitEvent:false});else control?.enable({emitEvent:false});
+    }
+  }
+
   onFineConfigChange(configId: number) {
     const selected = this.allFineConfigs.find(c => c.config_id === configId);
     if (selected) {
       this.meetingForm.get('fine_amount')?.setValue(selected.default_amount);
+      this.meetingForm.get('late_fine_amount')?.setValue(selected.late_amount ?? 1);
     }
   }
 
   openNew() {
+    this.editingMeeting=null;
     this.financialLocked = false;
-    this.meetingForm.get('application_month')?.enable();
+    this.lockFinancialFields(false);
     this.loadBillingMonths();
     this.meetingForm.reset({
       meeting_id: null,
@@ -213,6 +310,7 @@ export class ListaReuniones implements OnInit {
       meeting_type: 'session',
       fine_config_id: null,
       fine_amount: 0.00,
+      late_fine_amount: 1,
       minutes: '',
       notes: ''
     });
@@ -221,9 +319,9 @@ export class ListaReuniones implements OnInit {
   }
 
   editMeeting(meeting: Meeting) {
+    this.editingMeeting=meeting;
     this.financialLocked = Boolean(meeting.financial_locked);
-    if (this.financialLocked) this.meetingForm.get('application_month')?.disable();
-    else this.meetingForm.get('application_month')?.enable();
+    this.lockFinancialFields(this.financialLocked);
     this.loadBillingMonths(meeting.application_month);
     const formattedMeeting = {
       ...meeting,
@@ -235,8 +333,9 @@ export class ListaReuniones implements OnInit {
   }
 
   saveMeeting() {
+    if(this.saving) return;
     const selectedMonth=this.meetingForm.getRawValue().application_month;
-    if (!this.financialLocked && (this.monthsLoading || !this.billingMonths.some(m=>m.value===selectedMonth && !m.disabled))) {
+    if (!this.financialLocked && selectedMonth!==this.editingMeeting?.application_month && (this.monthsLoading || !this.billingMonths.some(m=>m.value===selectedMonth && !m.disabled))) {
       this.showError('Seleccione un mes habilitado para las multas'); return;
     }
     if (this.meetingForm.invalid) {
@@ -246,24 +345,27 @@ export class ListaReuniones implements OnInit {
 
     const meetingData = this.meetingForm.getRawValue();
     const id = meetingData.meeting_id;
+    this.saving=true;
 
     if (id) {
       this.meetingsService.updateMeeting(id, meetingData).subscribe({
         next: () => {
+          this.saving=false;
           this.showSuccess('Reunión actualizada y multas recalculadas');
           this.loadMeetings();
           this.meetingDialog = false;
         },
-        error: (err) => this.showError(err.error?.message || err.error?.error || 'Error al actualizar reunión')
+        error: (err) => {this.saving=false;this.showError(err.error?.message || err.error?.error || 'Error al actualizar reunión');this.cdr.markForCheck();}
       });
     } else {
       this.meetingsService.createMeeting(meetingData).subscribe({
         next: () => {
+          this.saving=false;
           this.showSuccess('Reunión creada con éxito y multas configuradas');
           this.loadMeetings();
           this.meetingDialog = false;
         },
-        error: (err) => this.showError(err.error?.message || err.error?.error || 'Error al crear reunión')
+        error: (err) => {this.saving=false;this.showError(err.error?.message || err.error?.error || 'Error al crear reunión');this.cdr.markForCheck();}
       });
     }
   }

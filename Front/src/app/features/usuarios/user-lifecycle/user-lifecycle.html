@@ -1,0 +1,84 @@
+<p-dialog [visible]="visible" (visibleChange)="close()" [header]="title" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!busy" [closeOnEscape]="!busy" [style]="{width:'760px',maxWidth:'96vw'}">
+  <div *ngIf="loading" role="status" class="flex items-center justify-center gap-3 py-12 text-sm text-slate-500"><i class="pi pi-spin pi-spinner"></i>Consultando servicio y deuda…</div>
+  <div *ngIf="state" class="flex flex-col gap-5 text-sm text-slate-600">
+    <div *ngIf="state.advance_balance>0" class="rounded-xl border border-blue-100 bg-blue-50 p-3 text-primary text-sm">Saldo a favor: <strong>{{state.advance_balance|currency:'USD'}}</strong>. Se conserva al retirarse. <a routerLink="/layout/anticipos" [queryParams]="{userId:state.user.user_id}" (click)="close()" class="underline">Aplicar o devolver anticipo</a></div>
+    <ol *ngIf="action!=='history'" aria-label="Pasos de la operación" class="flex items-center gap-3 border-b border-slate-100 pb-4 text-xs font-semibold">
+      <li class="flex items-center gap-2" [ngClass]="!token?'text-primary':'text-slate-400'" [attr.aria-current]="!token?'step':null"><span class="flex h-6 w-6 items-center justify-center rounded-full" [ngClass]="!token?'bg-primary text-white':'bg-slate-100'">1</span>Revisar datos</li>
+      <li aria-hidden="true" class="flex-1 h-px bg-slate-200"></li>
+      <li class="flex items-center gap-2" [ngClass]="token?'text-primary':'text-slate-400'" [attr.aria-current]="token?'step':null"><span class="flex h-6 w-6 items-center justify-center rounded-full" [ngClass]="token?'bg-primary text-white':'bg-slate-100'">2</span>Confirmar {{action==='withdraw'?'retiro':'reingreso'}}</li>
+    </ol>
+    <div class="flex items-center gap-3">
+      <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-primary"><i class="pi pi-user"></i></div>
+      <div class="min-w-0"><p class="font-semibold text-slate-800 break-words">{{state.user.last_name}} {{state.user.first_name}}</p>
+        <p class="text-xs text-slate-400 mt-1">{{state.user.national_id}} <span class="mx-1">·</span> {{state.user.status ? 'Usuario activo' : 'Usuario retirado'}}</p></div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+      <div><p class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Deuda pendiente</p><p class="text-2xl font-bold text-slate-800 mt-1 tabular-nums">${{state.debt.total | number:'1.2-2'}}</p>
+        <p class="text-xs text-slate-500 mt-1">El saldo se conserva con el mismo usuario.</p></div>
+      <div *ngIf="action!=='history'"><p class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Fecha de {{action==='withdraw'?'retiro':'reingreso'}}</p><p class="text-base font-semibold text-slate-700 mt-2">{{state.date | date:'dd/MM/yyyy'}}</p><p class="text-xs text-slate-500 mt-1">La operación tendrá efecto hoy.</p></div>
+      <div *ngIf="action==='history'" class="flex items-center sm:justify-end"><p-button label="Cobros / recibos" icon="pi pi-wallet" [routerLink]="['/layout/facturas']" [queryParams]="{user_id:userId}" (onClick)="close()" styleClass="!bg-white !text-primary !border-slate-300 !text-xs !py-2 !px-3 rounded-lg"></p-button></div>
+    </div>
+
+    <ng-container *ngIf="!token">
+      <details class="rounded-xl border border-slate-100 p-4"><summary class="cursor-pointer font-semibold text-slate-700">Desglose de la deuda <span class="font-normal text-xs text-slate-400 ml-1">Facturas y convenios</span></summary>
+        <div class="mt-3 divide-y divide-slate-100">
+          <div *ngFor="let invoice of state.debt.invoices" class="flex justify-between gap-4 py-2 text-xs"><span>Factura #{{invoice.invoice_id}} · {{invoice.billing_month}}</span><strong class="text-slate-700 whitespace-nowrap">${{invoice.total_amount | number:'1.2-2'}}</strong></div>
+          <div *ngFor="let agreement of state.debt.agreements" class="flex justify-between gap-4 py-2 text-xs"><span>{{agreement.description}}<span class="block text-slate-400">Saldo fuera de facturas</span></span><strong class="text-slate-700 whitespace-nowrap">${{agreement.direct_balance | number:'1.2-2'}}</strong></div>
+        </div>
+        <p class="text-xs text-slate-400 mt-3">Las cuotas incluidas en facturas se cuentan una sola vez.</p>
+      </details>
+
+      <section *ngIf="action==='withdraw'" class="flex flex-col gap-3">
+        <h3 class="font-semibold text-slate-800">Cierre de medidores</h3>
+        <p class="text-xs leading-relaxed" *ngIf="state.user.status">Revise la lectura final real de cada medidor. Se aplica el básico mensual completo, sin prorrateo.</p>
+        <p class="text-xs leading-relaxed" *ngIf="!state.user.status">Se cerrarán las asignaciones de este retiro antiguo. Su historial y deuda se conservan, sin generar consumos retroactivos.</p>
+        <div *ngIf="state.meters.length" class="overflow-x-auto rounded-xl border border-slate-100">
+          <table class="w-full text-left text-xs"><thead class="bg-slate-50 text-slate-500"><tr><th class="px-3 py-3 font-semibold">Servicio / medidor</th><th class="px-3 py-3 font-semibold text-right">Lectura final</th><th class="px-3 py-3 font-semibold text-right">Importe</th></tr></thead>
+            <tbody><tr *ngFor="let meter of state.meters" class="border-t border-slate-100"><td class="px-3 py-3"><span class="capitalize font-semibold text-slate-700">{{meter.type}}</span><span class="block text-slate-400 mt-1">{{meter.code}}</span></td><td class="px-3 py-3 text-right">{{meter.final_reading ?? 'Sin lectura'}}</td><td class="px-3 py-3 text-right font-semibold whitespace-nowrap">{{meter.final_amount === null ? '—' : ('$' + (meter.final_amount | number:'1.2-2'))}}</td></tr></tbody>
+          </table>
+        </div>
+        <p *ngIf="!state.meters.length" class="text-xs text-slate-500">No tiene medidores activos para cerrar.</p>
+        <div *ngIf="state.user.status && state.blockers.length" role="status" class="rounded-xl bg-amber-50 border border-amber-100 p-3 text-xs text-amber-800"><p class="font-semibold mb-1"><i class="pi pi-info-circle mr-1"></i>Antes de continuar</p><p *ngFor="let blocker of state.blockers" class="mt-1 leading-relaxed">{{blocker}}</p></div>
+        <div *ngIf="state.user.status && state.meters.length"><p-button label="Revisar lecturas finales" icon="pi pi-external-link" routerLink="/layout/ingreso-lecturas" (onClick)="close()" [disabled]="busy" styleClass="!bg-white !text-primary !border-slate-300 !text-xs !py-2 !px-3 rounded-lg"></p-button></div>
+      </section>
+
+      <section *ngIf="action==='rejoin'" class="rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+        <h3 class="font-semibold text-slate-800">¿Qué cambia con el reingreso?</h3>
+        <p class="text-xs leading-relaxed mt-2">El usuario vuelve a estar activo con su misma cédula, deuda e historial.</p>
+        <p class="text-xs leading-relaxed mt-2"><strong>Siguiente paso:</strong> asignar los medidores que utilizará y registrar la lectura de entrega. Los medidores anteriores permanecen retirados.</p>
+        <p *ngIf="state.meters.length" class="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 mt-3">Primero use «Completar retiro» en el listado para cerrar las asignaciones antiguas.</p>
+      </section>
+
+      <details class="rounded-xl border border-slate-100 p-4" [open]="action==='history'"><summary class="cursor-pointer font-semibold text-slate-700">Historial del servicio</summary>
+        <p *ngIf="!state.periods.length" class="text-xs text-slate-400 mt-3">No hay fechas históricas de alta y retiro registradas.</p>
+        <div *ngFor="let period of state.periods" class="border-l-2 border-slate-200 pl-3 mt-4"><p class="text-xs font-semibold text-slate-700">{{period.start_date | date:'dd/MM/yyyy'}} → {{period.end_date ? (period.end_date | date:'dd/MM/yyyy') : 'Servicio activo'}}</p><p class="text-xs text-slate-500 mt-1 leading-relaxed">{{period.start_reason}}<span *ngIf="period.end_reason"> · {{period.end_reason}}</span></p></div>
+        <div *ngFor="let event of state.history" class="border-t border-slate-100 pt-3 mt-3"><p class="text-xs font-semibold text-slate-700">{{event.action==='USER_WITHDRAWN'?'Retiro':'Reingreso'}} <span class="font-normal text-slate-400 ml-2">{{event.occurred_at | date:'dd/MM/yyyy HH:mm'}}</span></p><p class="text-xs mt-1">{{event.reason}}</p></div>
+      </details>
+
+      <div *ngIf="action!=='history'" class="flex flex-col gap-2">
+        <label for="lifecycle-reason" class="text-xs font-semibold text-slate-700">Motivo del {{action==='withdraw'?'retiro':'reingreso'}} <span class="text-red-500">*</span></label>
+        <textarea id="lifecycle-reason" [(ngModel)]="reason" (ngModelChange)="invalidate()" [disabled]="busy" rows="2" maxlength="255" aria-describedby="reason-help" class="w-full px-3 py-2 text-sm text-slate-700 bg-slate-50/50 border border-slate-200 focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary rounded-xl outline-none transition-all" placeholder="Escriba el motivo para dejar constancia…"></textarea>
+        <small id="reason-help" class="text-xs text-slate-400">Mínimo 5 caracteres. Se guardará en el historial.</small>
+      </div>
+    </ng-container>
+
+    <section *ngIf="token" class="flex flex-col gap-4">
+      <div><h3 class="font-semibold text-slate-800">Todo listo para confirmar</h3><p class="text-xs leading-relaxed mt-2">{{action==='withdraw'?'Se cerrará el servicio y las asignaciones de los medidores. Los cargos pendientes seguirán disponibles en Cobros.':'El usuario volverá a la lista de activos. Después podrá asignar sus medidores.'}}</p></div>
+      <div class="rounded-xl border border-slate-100 p-4"><p class="text-[10px] font-semibold text-slate-400 uppercase">Motivo registrado</p><p class="text-sm text-slate-700 mt-1 break-words">{{reason}}</p></div>
+      <div class="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+        <p-checkbox inputId="lifecycle-ack" [binary]="true" [(ngModel)]="acknowledged" [disabled]="busy"></p-checkbox>
+        <label for="lifecycle-ack" class="text-xs text-slate-700 leading-relaxed cursor-pointer">Revisé {{action==='withdraw'?'los saldos y las lecturas finales':'los datos del usuario'}}. Confirmo el {{action==='withdraw'?'retiro':'reingreso'}} y que la deuda de <strong>${{state.debt.total | number:'1.2-2'}}</strong> se conserva.</label>
+      </div>
+    </section>
+  </div>
+  <p *ngIf="error" role="alert" class="mt-4 p-3 bg-red-50 border border-red-100 text-red-700 rounded-xl text-xs leading-relaxed">{{error}}</p>
+  <ng-template pTemplate="footer">
+    <div class="flex flex-wrap justify-end gap-2 pt-4 border-t border-slate-100">
+      <p-button [label]="action==='history'?'Cerrar':'Cancelar'" [text]="true" [disabled]="busy" (onClick)="close()" styleClass="!text-slate-500 hover:!bg-slate-100 !text-xs !py-2 !px-3 rounded-lg"></p-button>
+      <p-button *ngIf="error && !busy" label="Actualizar datos" icon="pi pi-refresh" [text]="true" (onClick)="reload()" styleClass="!text-primary !text-xs !py-2 !px-3"></p-button>
+      <p-button *ngIf="token" label="Volver a revisar" icon="pi pi-arrow-left" [text]="true" [disabled]="busy" (onClick)="invalidate()" styleClass="!text-primary !text-xs !py-2 !px-3"></p-button>
+      <p-button *ngIf="state && action!=='history' && !token" label="Continuar" icon="pi pi-arrow-right" iconPos="right" [disabled]="busy || loading || blocked || reason.trim().length<5" [loading]="busy" (onClick)="review()" styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-2 !px-4 !text-xs !font-semibold rounded-lg"></p-button>
+      <p-button *ngIf="token" [label]="action==='withdraw'?'Confirmar retiro':'Confirmar reingreso'" icon="pi pi-check" [disabled]="busy || !acknowledged" [loading]="busy" (onClick)="confirm()" styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-2 !px-4 !text-xs !font-semibold rounded-lg"></p-button>
+    </div>
+  </ng-template>
+</p-dialog>

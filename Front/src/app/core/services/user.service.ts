@@ -14,6 +14,12 @@ export class UserService {
     getUsers(): Observable<User[]> {
         return this.http.get<User[]>(this.apiUrl);
     }
+    getUser(id:number):Observable<User> {return this.http.get<User>(`${this.apiUrl}/${id}`);}
+    getRetired():Observable<any[]> {return this.http.get<any[]>(`${this.apiUrl}/retired`);}
+    getLifecycle(id:number):Observable<any> {return this.http.get<any>(`${this.apiUrl}/${id}/lifecycle`);}
+    transition(id:number,action:'withdraw'|'rejoin',phase:'preview'|'apply',data:any):Observable<any> {
+        return this.http.post<any>(`${this.apiUrl}/${id}/${action}/${phase}`,data);
+    }
 
     createUser(user: User): Observable<User> {
         return this.http.post<User>(this.apiUrl, user);

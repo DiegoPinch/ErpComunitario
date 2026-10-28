@@ -15,6 +15,15 @@ const generateReceiptPdf = async (req, res) => {
             return res.status(404).json({ message: 'No payment data found' });
         }
 
+        const collectionIds=[...new Set(rawData.map(r=>r.collection_id))];
+        if(collectionIds.length===1&&collectionIds[0]){
+            const receipt=await require('../models/collectionReceiptsModel').getCollectionReceipt(collectionIds[0]);
+            const pdf=await require('../utils/collectionReceiptPdf').renderCollectionReceipt(receipt);
+            res.setHeader('Content-Type','application/pdf');
+            res.setHeader('Cache-Control','no-store');
+            res.setHeader('Content-Disposition',`inline; filename="cobro_${collectionIds[0]}_completo.pdf"`);
+            return res.send(pdf);
+        }
         const invoicesMap = new Map();
         rawData.forEach(row => {
             if (!invoicesMap.has(row.invoice_id)) {

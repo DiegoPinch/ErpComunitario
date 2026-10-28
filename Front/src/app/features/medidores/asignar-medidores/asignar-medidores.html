@@ -115,7 +115,7 @@
 
         <div class="flex flex-col gap-2">
             <label for="meter_id" class="text-xs font-semibold text-slate-700 ml-1">Buscar Medidor Disponible <span class="text-red-500">*</span></label>
-            <p-select id="meter_id" [options]="availableMeters" formControlName="meter_id"
+            <p-select id="meter_id" [options]="availableMeters" formControlName="meter_id" (onChange)="selectMeter($event.value)"
                 placeholder="Busque por código de medidor..." optionLabel="code" optionValue="meter_id" [filter]="true"
                 filterBy="code" styleClass="h-10 flex items-center">
                 <ng-template let-meter pTemplate="selectedItem">
@@ -129,7 +129,7 @@
                     <div class="flex justify-between items-center w-full py-1">
                         <div class="flex flex-col">
                             <span class="font-bold text-gray-800">{{ meter.code }}</span>
-                            <span class="text-[10px] text-gray-400">Lectura inicial: {{ meter.initial_reading }}</span>
+                            <span class="text-[10px] text-gray-400">Última lectura: {{ meter.delivery_reading }}</span>
                         </div>
                         <p-tag [value]="meter.type?.toUpperCase()"
                             [severity]="meter.type === 'riego' ? 'warn' : 'info'"></p-tag>
@@ -139,9 +139,11 @@
         </div>
 
         <div class="flex flex-col gap-2">
-            <label for="assignment_date" class="text-xs font-semibold text-slate-700 ml-1">Fecha de Vinculación <span class="text-red-500">*</span></label>
-            <p-datepicker id="assignment_date" formControlName="assignment_date" dateFormat="yy-mm-dd" [showIcon]="true"
-                appendTo="body" styleClass="h-10"></p-datepicker>
+            <span class="text-xs font-semibold text-slate-700 ml-1">Fecha de vinculación</span>
+            <p>La vinculación comienza hoy. No se cobra consumo anterior a la entrega.</p>
+            <label for="opening_reading" class="text-xs font-semibold text-slate-700">Lectura de entrega (m³) *</label>
+            <input pInputText id="opening_reading" type="number" min="0" step="1" formControlName="opening_reading" />
+            <small>Verifique la lectura física. No puede ser menor a la última registrada. Un medidor leído este mes se podrá reasignar el próximo mes.</small>
         </div>
 
         <div class="flex justify-end gap-2 mt-4 pt-6 border-t border-gray-100">
@@ -198,9 +200,8 @@
         </div>
 
         <div class="flex flex-col gap-2">
-            <label for="q_assign_date" class="text-xs font-semibold text-slate-700">Fecha de Vinculación <span class="text-red-500">*</span></label>
-            <p-datepicker id="q_assign_date" formControlName="assignment_date" dateFormat="yy-mm-dd" [showIcon]="true"
-                appendTo="body" styleClass="h-10"></p-datepicker>
+            <span class="text-xs font-semibold text-slate-700">Fecha de vinculación</span>
+            <p>La vinculación comienza hoy; la lectura inicial será la lectura de entrega.</p>
         </div>
 
         <div class="flex justify-end gap-2 mt-4 pt-6 border-t border-gray-100">

@@ -1,107 +1,88 @@
-<div class="p-6">
-    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
-        <div>
-            <h1 class="text-3xl font-black text-gray-800 tracking-tight">Estado de Caja</h1>
-            <p class="text-gray-500 font-medium">Resumen financiero y movimientos globales</p>
+<main class="cash-overview">
+    <header class="page-heading">
+        <div><h1>Saldo y movimientos</h1><p>Consulte el dinero registrado y gestione las salidas de caja.</p></div>
+        <div class="page-actions">
+            <button type="button" class="action secondary" (click)="loadDashboardData()" [disabled]="loading"><i class="pi pi-refresh" [class.pi-spin]="loading" aria-hidden="true"></i> Actualizar</button>
+            <a class="action primary" routerLink="/layout/registro-egresos"><i class="pi pi-plus" aria-hidden="true"></i> Registrar gasto</a>
         </div>
+    </header>
+
+    <div *ngIf="balanceError" class="notice error" role="alert">No se pudieron consultar los saldos. Pulse Actualizar para reintentar.</div>
+    <section class="balance-cards" aria-label="Saldos actuales" [attr.aria-busy]="loadingBalance">
+        <article class="balance-card total-card">
+            <div class="card-label"><span>Saldo total registrado</span><i class="pi pi-wallet" aria-hidden="true"></i></div>
+            <strong>{{loadingBalance || balanceError ? '—' : (balanceGlobal | currency:'USD':'symbol':'1.2-2')}}</strong>
+            <p>Efectivo + bancos y cooperativas</p>
+        </article>
+        <article class="balance-card">
+            <div class="card-label"><span>Efectivo en caja</span><i class="pi pi-money-bill" aria-hidden="true"></i></div>
+            <strong>{{loadingBalance || balanceError ? '—' : (balanceCash | currency:'USD':'symbol':'1.2-2')}}</strong>
+            <p>Saldo calculado según los registros</p>
+        </article>
+        <article class="balance-card">
+            <div class="card-label"><span>Bancos y cooperativas</span><i class="pi pi-building-columns" aria-hidden="true"></i></div>
+            <strong>{{loadingBalance || balanceError ? '—' : (balanceBanks | currency:'USD':'symbol':'1.2-2')}}</strong>
+            <p>{{loadingBalance ? 'Consultando cuentas…' : balanceError ? 'No disponible' : bankAccounts.length + (bankAccounts.length === 1 ? ' cuenta registrada' : ' cuentas registradas')}}</p>
+        </article>
+    </section>
+    <p class="balance-timestamp" aria-live="polite"><i class="pi pi-info-circle" aria-hidden="true"></i>
+        <span *ngIf="loadingBalance">Consultando saldos…</span>
+        <span *ngIf="!loadingBalance && !balanceError">Saldos acumulados del sistema · Actualizados {{updatedAt | date:'dd/MM/yyyy, HH:mm'}}. Para comparar con el efectivo contado, use Cuadre de caja en Informes.</span>
+        <span *ngIf="balanceError">Saldos no disponibles.</span>
+    </p>
+
+    <div class="accounts-and-debt">
+        <section class="panel accounts-panel" aria-labelledby="accounts-title">
+            <header class="panel-heading"><h2 id="accounts-title">Dinero por cuenta</h2><a routerLink="/layout/cuentas-bancarias">Gestionar cuentas <i class="pi pi-arrow-up-right" aria-hidden="true"></i></a></header>
+            <p *ngIf="loadingBalance" class="empty" role="status">Cargando cuentas…</p>
+            <p *ngIf="balanceError" class="empty">No se pudo obtener el detalle de cuentas.</p>
+            <div *ngIf="!loadingBalance && !balanceError" class="account-list">
+                <div class="account-row"><i class="pi pi-wallet account-icon" aria-hidden="true"></i><div><strong>Caja · efectivo</strong><small>Dinero en efectivo</small></div><b>{{balanceCash | currency:'USD'}}</b></div>
+                <div class="account-row" *ngFor="let account of bankAccounts"><i class="pi pi-building-columns account-icon" aria-hidden="true"></i><div><strong>{{account.bank_name}}</strong><small>Cuenta {{account.account_number || 'sin número'}} <span *ngIf="account.status === 'inactive'">· Inactiva</span></small></div><b>{{account.current_balance | currency:'USD'}}</b></div>
+                <p *ngIf="!bankAccounts.length" class="no-banks">Aún no hay cuentas bancarias registradas.</p>
+            </div>
+        </section>
+        <aside class="panel receivable-panel" aria-labelledby="debt-title">
+            <div class="card-label"><h2 id="debt-title">Pendiente de cobrar</h2><i class="pi pi-clock" aria-hidden="true"></i></div>
+            <strong class="debt-value">{{loadingDebt || debtError ? '—' : (globalDebt | currency:'USD')}}</strong>
+            <p *ngIf="!debtError">Facturas y cuentas por cobrar. Este dinero aún no forma parte del saldo de caja.</p>
+            <p *ngIf="debtError" role="alert">No se pudo consultar la deuda. Pulse Actualizar para reintentar.</p>
+            <a routerLink="/layout/facturas" class="text-action">Ir a cobros <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+        </aside>
     </div>
 
-    <!-- Cards de Resumen -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        
-        <!-- Contenedor Izquierdo: Saldos -->
-        <div class="space-y-3">
-            <!-- Balance Global -->
-            <div class="bg-indigo-600 rounded-2xl p-4 py-3 text-white shadow-lg flex flex-col justify-between relative overflow-hidden">
-                <div class="relative z-10">
-                    <p class="text-indigo-100 text-[10px] font-bold uppercase tracking-wider mb-1 opacity-80">Saldo Total Global</p>
-                    <h2 class="text-2xl font-black tabular-nums">${{ balanceGlobal.toLocaleString('en-US', {minimumFractionDigits: 2}) }}</h2>
-                </div>
-                <i class="pi pi-globe text-5xl text-white opacity-10 absolute -right-3 -bottom-3 transform rotate-12"></i>
-            </div>
-            
-            <div class="grid grid-cols-2 gap-3">
-                <!-- Efectivo Físico -->
-                <div class="bg-emerald-600 rounded-2xl p-3.5 py-2.5 text-white shadow-md flex flex-col justify-between relative overflow-hidden">
-                    <div class="relative z-10">
-                        <p class="text-emerald-100 text-[10px] font-bold uppercase tracking-wider mb-1 opacity-80">Caja Efectivo</p>
-                        <h2 class="text-lg font-black tabular-nums">${{ balanceCash.toLocaleString('en-US', {minimumFractionDigits: 2}) }}</h2>
-                    </div>
-                    <i class="pi pi-money-bill text-4xl text-white opacity-10 absolute -right-3 -bottom-3 transform rotate-12"></i>
-                </div>
+    <nav class="quick-actions" aria-label="Operaciones de caja">
+        <a routerLink="/layout/ingresos-extra"><i class="pi pi-arrow-down-left" aria-hidden="true"></i> Registrar otro ingreso</a>
+        <a routerLink="/layout/anticipos"><i class="pi pi-wallet" aria-hidden="true"></i> Anticipos de socios</a>
+        <a routerLink="/layout/reportes-financieros"><i class="pi pi-chart-bar" aria-hidden="true"></i> Informes y cuadre de caja</a>
+        <a routerLink="/layout/cortes-caja"><i class="pi pi-calendar" aria-hidden="true"></i> Cierres de caja</a>
+    </nav>
 
-                <!-- Cuentas Bancarias (Resumen Dinámico) -->
-                <div *ngFor="let account of bankAccounts" class="bg-blue-600 rounded-2xl p-3.5 py-2.5 text-white shadow-md flex flex-col justify-between relative overflow-hidden">
-                    <div class="relative z-10">
-                        <p class="text-blue-100 text-[10px] font-bold uppercase tracking-wider mb-1 opacity-80 truncate" [title]="account.bank_name">
-                            {{ account.bank_name.length > 12 ? (account.bank_name | slice:0:12) + '...' : account.bank_name }}
-                        </p>
-                        <h2 class="text-lg font-black tabular-nums">${{ account.current_balance.toLocaleString('en-US', {minimumFractionDigits: 2}) }}</h2>
-                    </div>
-                    <i class="pi pi-building-columns text-4xl text-white opacity-10 absolute -right-3 -bottom-3 transform rotate-12"></i>
-                </div>
-                
-                <!-- Si no hay cuentas bancarias, un placeholder -->
-                <div *ngIf="bankAccounts.length === 0" class="bg-slate-50 rounded-2xl p-3.5 py-2.5 text-slate-400 border border-slate-200 border-dashed flex flex-col items-center justify-center relative overflow-hidden text-center">
-                    <i class="pi pi-building-columns text-lg mb-1 opacity-50"></i>
-                    <p class="text-[9px] font-bold uppercase tracking-wider opacity-80">Sin Cuentas Bancarias</p>
-                </div>
-            </div>
+    <section class="panel expenses-panel" aria-labelledby="expenses-title">
+        <header class="panel-heading"><div><h2 id="expenses-title">Gastos y traspasos</h2><p>Salidas registradas, de la más reciente a la más antigua.</p></div><a routerLink="/layout/registro-egresos">Gestionar gastos <i class="pi pi-arrow-up-right" aria-hidden="true"></i></a></header>
+        <div class="expense-filters">
+            <div class="search-field"><i class="pi pi-search" aria-hidden="true"></i><input aria-label="Buscar salida por concepto, categoría o fecha" type="search" [(ngModel)]="search" (ngModelChange)="filterExpenses()" placeholder="Buscar concepto, categoría o fecha…" /></div>
+            <select aria-label="Filtrar por método de pago" [(ngModel)]="method" (ngModelChange)="filterExpenses()"><option value="">Todos los métodos</option><option value="cash">Efectivo</option><option value="transfer">Transferencia</option><option value="deposit">Depósito</option><option value="card">Tarjeta</option></select>
         </div>
-
-        <!-- Cuentas por Cobrar (Deuda Global) -->
-        <div class="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm flex flex-col justify-between h-full">
-            <div>
-                <div class="flex justify-between items-center mb-3">
-                    <div class="bg-amber-50 p-1.5 rounded-lg flex items-center justify-center">
-                        <i class="pi pi-exclamation-triangle text-amber-600 text-sm font-bold"></i>
-                    </div>
-                    <span class="text-amber-500 text-[9px] font-black bg-amber-50 px-2 py-0.5 rounded-md uppercase tracking-wider">Pendientes</span>
-                </div>
-                <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wider mb-1">Cuentas por Cobrar</p>
-                <h2 class="text-2xl font-black text-slate-800 tabular-nums">${{ globalDebt.toLocaleString('en-US', {minimumFractionDigits: 2}) }}</h2>
+        <p *ngIf="loadingExpenses" class="empty" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando salidas…</p>
+        <p *ngIf="expensesError" class="empty error" role="alert">No se pudieron cargar las salidas. Pulse Actualizar para reintentar.</p>
+        <ng-container *ngIf="!loadingExpenses && !expensesError">
+            <div class="expense-table-wrap" *ngIf="filteredExpenses.length">
+                <table><thead><tr><th scope="col">Fecha</th><th scope="col">Concepto</th><th scope="col">Método</th><th scope="col" class="amount">Importe</th></tr></thead>
+                    <tbody><tr *ngFor="let expense of visibleExpenses">
+                        <td class="date-cell">{{expense.dateLabel}}</td>
+                        <td class="description-cell">
+                            <details *ngIf="expense.description.length > 110; else shortDescription"><summary>{{expense.description | slice:0:100}}… <span>Ver detalle</span></summary><p>{{expense.description}}</p></details>
+                            <ng-template #shortDescription><span>{{expense.description}}</span></ng-template>
+                            <small>{{expense.category_name || 'Sin categoría'}} <span *ngIf="expense.transfer" class="transfer-badge">Traspaso a banco</span></small>
+                        </td>
+                        <td><span class="method-badge">{{expense.methodLabel}}</span></td>
+                        <td class="amount"><strong>{{expense.amount | currency:'USD'}}</strong></td>
+                    </tr></tbody>
+                </table>
             </div>
-            <p class="text-slate-400 text-[10px] italic leading-tight mt-2">Suma de facturas vencidas y convenios (dinero por recuperar)</p>
-        </div>
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <!-- Desglose por Concepto -->
-        <div class="lg:col-span-1">
-            <div class="bg-white rounded-3xl border border-gray-100 shadow-xl shadow-gray-100 overflow-hidden h-full">
-                <div class="p-6 border-b border-gray-50 flex justify-between items-center">
-                    <h3 class="font-black text-gray-800 uppercase tracking-tighter">Recaudación por Rubro</h3>
-                    <i class="pi pi-chart-pie text-gray-400"></i>
-                </div>
-                <div class="p-6 space-y-6">
-                    <div *ngFor="let item of collectionsByConcept" class="space-y-2">
-                        <div class="flex justify-between items-end">
-                            <span class="text-sm font-bold text-gray-600 uppercase">{{item.description}}</span>
-                            <span class="text-sm font-black text-gray-800">${{item.total_collected}}</span>
-                        </div>
-                        <p-progressBar [value]="getPercentage(item.total_collected)" [showValue]="false" color="#4f46e5"
-                            styleClass="h-2 rounded-full"></p-progressBar>
-                        <div class="flex justify-end text-[10px] font-bold text-gray-400 uppercase tracking-widest">
-                            {{getPercentage(item.total_collected)}}% del total
-                        </div>
-                    </div>
-
-                    <div *ngIf="collectionsByConcept.length === 0"
-                        class="flex flex-col items-center justify-center py-12 text-gray-400">
-                        <i class="pi pi-box text-5xl mb-4 opacity-20"></i>
-                        <p class="font-bold text-sm uppercase">Sin datos registrados</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Últimos Movimientos -->
-        <div class="lg:col-span-2 space-y-8">
-            <div class="bg-white rounded-3xl border border-gray-100 shadow-xl shadow-gray-100 overflow-hidden p-6">
-                <app-custom-table [data]="(recentExpenses$ | async) || []" [columns]="expenseCols"
-                    title="Últimos Gastos Registrados" [showIndex]="true">
-                </app-custom-table>
-            </div>
-        </div>
-    </div>
-</div>
+            <div *ngIf="!filteredExpenses.length" class="empty"><i class="pi pi-inbox" aria-hidden="true"></i><strong>{{expenses.length ? 'No hay salidas que coincidan con la búsqueda.' : 'Aún no hay gastos ni traspasos registrados.'}}</strong><button *ngIf="expenses.length" class="text-action" type="button" (click)="search=''; method=''; filterExpenses()">Limpiar filtros</button></div>
+            <footer class="table-footer"><span>{{firstRow}}–{{lastRow}} de {{filteredExpenses.length}} registros</span><div><button type="button" aria-label="Página anterior" [disabled]="page === 0" (click)="changePage(-1)"><i class="pi pi-angle-left" aria-hidden="true"></i></button><span>{{page + 1}} / {{pageCount}}</span><button type="button" aria-label="Página siguiente" [disabled]="page + 1 >= pageCount" (click)="changePage(1)"><i class="pi pi-angle-right" aria-hidden="true"></i></button></div></footer>
+        </ng-container>
+    </section>
+</main>

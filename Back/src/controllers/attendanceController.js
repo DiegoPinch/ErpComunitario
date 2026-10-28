@@ -33,12 +33,27 @@ const getAttendanceByMeeting = async (req, res, next) => {
 const updateAttendanceBulk = async (req, res, next) => {
   try {
     const meetingId = req.params.meetingId;
+    if (!req.previewAttendance && typeof req.body.token !== 'string') {
+      throw Object.assign(new Error('Revise la asistencia antes de guardar.'),{status:400});
+    }
     const result = await attendanceModel.updateAttendanceBulk(meetingId, req.body.records, req.user.id,
-      {application_month:req.body.application_month, reason:req.body.reason, preview:Boolean(req.previewAttendance)});
+      {application_month:req.body.application_month, reason:req.body.reason, token:req.body.token, preview:Boolean(req.previewAttendance)});
     res.json({ ...result, message: req.previewAttendance ? 'Revisión completada' : 'Asistencia registrada y facturas actualizadas con éxito' });
   } catch (err) {
     next(err);
   }
+};
+
+const saveAttendanceRecord = async (req, res, next) => {
+  try {
+    const labels = {yes:'Asistió', no:'Faltó', late:'Atrasó', justified:'Justificado'};
+    const result = await attendanceModel.updateAttendanceBulk(req.params.meetingId, [req.body.record || {}], req.user.id, {
+      automatic:true, application_month:req.body.application_month,
+      fine_amount:req.body.fine_amount, late_fine_amount:req.body.late_fine_amount,
+      reason:`Guardado individual de asistencia: ${labels[req.body.record?.attended] || 'Estado inválido'}`
+    });
+    res.json({...result,message:'Asistencia y multa guardadas'});
+  } catch (err) { next(err); }
 };
 
 module.exports = {
@@ -46,4 +61,5 @@ module.exports = {
   getAttendanceById,
   getAttendanceByMeeting,
   updateAttendanceBulk,
+  saveAttendanceRecord,
 };

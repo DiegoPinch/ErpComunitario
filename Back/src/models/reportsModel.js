@@ -1,4 +1,6 @@
+const credit=require('../utils/invoiceCredit');
 const pool = require('../config/db');
+const {invoiceSettlements}=require('../utils/invoiceSettlements');
 
 /**
  * Report: Directorio de Usuarios y Medidores
@@ -87,7 +89,7 @@ const getRecollectionReport = async (startMonth, endMonth) => {
             ) AS payment_dates
         FROM invoices i
         JOIN users u ON i.user_id = u.user_id
-        LEFT JOIN payments p ON p.invoice_id = i.invoice_id
+        LEFT JOIN ${invoiceSettlements} p ON p.invoice_id = i.invoice_id
         WHERE i.status <> 'cancelled'
           AND i.billing_month BETWEEN ? AND ?
         GROUP BY i.invoice_id, i.billing_month, u.national_id, u.last_name, u.first_name,
@@ -183,13 +185,13 @@ const getDetailedCollectionsReport = async (startDate, endDate) => {
             p.amount_paid,
             p.change_amount,
             i.invoice_id,
-            i.total_amount as invoice_total,
+            i.total_amount-${credit.advanceCredit()} as invoice_total,
             i.invoice_type,
             i.description as invoice_desc,
             u.national_id,
             CONCAT(u.last_name, ' ', u.first_name) as client_name,
             i.billing_month,
-            COALESCE(p.invoice_amount / NULLIF(i.total_amount, 0), 1) as payment_ratio,
+            COALESCE(p.invoice_amount / NULLIF(i.total_amount-${credit.advanceCredit()}, 0), 1) as payment_ratio,
             -- Componente de consumo de agua (lecturas)
             COALESCE((
                 SELECT SUM(r.amount) 
@@ -198,14 +200,14 @@ const getDetailedCollectionsReport = async (startDate, endDate) => {
             ), 0) as water_component,
             -- Componente de multas
             COALESCE((
-                SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount))
+                SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()}))
                 FROM invoice_concept ic 
                 JOIN additional_concepts ac ON ic.concept_id = ac.concept_id 
                 WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) = 'fine'
             ), 0) as fine_component,
             -- Componente de rubros adicionales
             COALESCE((
-                SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount))
+                SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()}))
                 FROM invoice_concept ic 
                 JOIN additional_concepts ac ON ic.concept_id = ac.concept_id 
                 WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) NOT IN ('fine')
@@ -286,8 +288,8 @@ const getDetailedCollectionsReport = async (startDate, endDate) => {
             COALESCE(ic.concept_type_snapshot, ac.concept_type) AS concept_type,
             COALESCE(ic.description_snapshot, ac.description) AS description,
             COALESCE(ic.amount_snapshot, ac.amount) as concept_amount,
-            COUNT(ic.id) as qty_paid,
-            SUM(COALESCE(ic.amount_snapshot, ac.amount) * COALESCE(p.invoice_amount / NULLIF(i.total_amount, 0), 1)) as total_collected
+            SUM(IF(COALESCE(ic.amount_snapshot, ac.amount)>${credit.conceptCredit()},1,0)) as qty_paid,
+            SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()}) * COALESCE(p.invoice_amount / NULLIF(i.total_amount-${credit.advanceCredit()}, 0), 1)) as total_collected
         FROM payments p
         JOIN invoices i ON p.invoice_id = i.invoice_id
         JOIN invoice_concept ic ON i.invoice_id = ic.invoice_id
@@ -378,9 +380,9 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
             p.invoice_amount as amount,
             CAST(i.billing_month AS CHAR) as billing_month,
             COALESCE((SELECT SUM(r.amount) FROM readings r WHERE r.invoice_id = i.invoice_id), 0) as water_component,
-            COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount)) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) = 'fine'), 0) as fine_component,
-            COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount)) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) != 'fine'), 0) as additional_component,
-            i.total_amount,
+            COALESCE((SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) = 'fine'), 0) as fine_component,
+            COALESCE((SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) != 'fine'), 0) as additional_component,
+            i.total_amount-${credit.advanceCredit()} AS total_amount,
             CAST(i.invoice_type AS CHAR) as invoice_type,
             CAST(ba.bank_name AS CHAR) as bank_name,
             CAST(NULL AS CHAR) as agreement_desc,
@@ -420,7 +422,7 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
 
         SELECT 
             oi.income_date as trans_date,
-            CAST('Ingreso Extraordinario' AS CHAR) as type,
+            CAST(IF(oi.advance_entry_id IS NULL,'Ingreso Extraordinario','Anticipo de socio') AS CHAR) as type,
             CAST(oi.description AS CHAR) as source_dest,
             oi.payment_method,
             oi.account_id,
@@ -477,6 +479,7 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
         bankAccounts,
         incomes,
         expenses,
+        advanceBalances:periodSnapshot?.advance_balances || await require('./advancesModel').balancesAt(pool,endDate),
         accountsReceivableDetails
     };
 };
@@ -531,7 +534,7 @@ const getBankAccountLedgerReport = async (startMonth, endMonth) => {
             oi.income_date as trans_date,
             'ingreso' as trans_type,
             oi.description as source_dest,
-            'Ingreso Extraordinario' as concept,
+            IF(oi.advance_entry_id IS NULL,'Ingreso Extraordinario','Anticipo de socio') as concept,
             oi.reference_number,
             oi.amount as amount
         FROM other_incomes oi
@@ -614,8 +617,8 @@ const getCashIncomesDetailReport = async (startMonth, endMonth) => {
             i.description as doc_desc,
             CONCAT(u.last_name, ' ', u.first_name) as client_name,
             COALESCE((SELECT SUM(r.amount) FROM readings r WHERE r.invoice_id = i.invoice_id), 0) as water_component,
-            COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount)) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) = 'fine'), 0) as fine_component,
-            COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount)) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) NOT IN ('fine')), 0) as additional_component
+            COALESCE((SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) = 'fine'), 0) as fine_component,
+            COALESCE((SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})) FROM invoice_concept ic JOIN additional_concepts ac ON ic.concept_id = ac.concept_id WHERE ic.invoice_id = i.invoice_id AND COALESCE(ic.concept_type_snapshot, ac.concept_type) NOT IN ('fine')), 0) as additional_component
         FROM payments p
         JOIN invoices i ON p.invoice_id = i.invoice_id
         JOIN users u ON i.user_id = u.user_id
@@ -650,7 +653,7 @@ const getCashIncomesDetailReport = async (startMonth, endMonth) => {
             oi.amount,
             'other_income' as invoice_type,
             oi.description as doc_desc,
-            'Ingreso Extraordinario' as client_name,
+            IF(oi.advance_entry_id IS NULL,'Ingreso Extraordinario','Anticipo de socio') as client_name,
             0 as water_component,
             0 as fine_component,
             0 as additional_component
@@ -741,7 +744,7 @@ const getCashIncomesDetailReport = async (startMonth, endMonth) => {
         
         results.push({
             payment_date: p.payment_date,
-            client_name: 'Ingreso Extraordinario',
+            client_name: p.client_name,
             concept: concept,
             payment_method: p.payment_method,
             amount: parseFloat(p.amount)

@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {invoiceSettlements}=require('../utils/invoiceSettlements');
 
 // Each installment belongs either to its invoice or to the unbilled agreement.
 async function getReceivables(cutoff, db = pool) {
@@ -7,7 +8,7 @@ async function getReceivables(cutoff, db = pool) {
         u.national_id, 'Factura' AS concept_type,
         CONCAT('Factura ',i.invoice_id,' / ',COALESCE(i.billing_month,'sin mes')) AS description,
         i.billing_month, i.invoice_id, NULL AS agreement_id,
-        GREATEST(i.total_amount-COALESCE((SELECT SUM(p.invoice_amount) FROM payments p
+        GREATEST(i.total_amount-COALESCE((SELECT SUM(p.invoice_amount) FROM ${invoiceSettlements} p
           WHERE p.invoice_id=i.invoice_id AND p.status='posted' AND p.payment_date<=?),0),0) AS total_debt
       FROM invoices i JOIN users u ON u.user_id=i.user_id
       WHERE i.status<>'cancelled' AND i.issue_date<=?

@@ -14,7 +14,23 @@ export interface Meeting {
   meeting_type: 'session' | 'minga';
   fine_config_id?: number;
   fine_amount: number;
+  late_fine_amount?: number;
   concept_id?: number;
+}
+
+export interface MonthCorrection {
+  from_month:string;
+  to_month:string;
+  reason:string;
+  token?:string;
+}
+export interface MonthCorrectionSummary {
+  from_month:string;
+  to_month:string;
+  fines:number;
+  amount:number;
+  new_invoices:number;
+  token:string;
 }
 
 @Injectable({
@@ -33,6 +49,12 @@ export class MeetingsService {
 
   getMeeting(id: number): Observable<Meeting> {
     return this.http.get<Meeting>(`${this.apiUrl}/${id}`);
+  }
+  getCorrectionMonths(year:number) {
+    return this.http.get<{value:string;label:string;disabled:boolean;reason:string|null}[]>(`${this.apiUrl}/correction-months`,{params:{year}});
+  }
+  correctMonth(id:number, data:MonthCorrection, preview:boolean) {
+    return this.http.post<MonthCorrectionSummary>(`${this.apiUrl}/${id}/correct-month/${preview?'preview':'apply'}`,data);
   }
 
   createMeeting(meeting: Meeting): Observable<{ meeting_id: number }> {

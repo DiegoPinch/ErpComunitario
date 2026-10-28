@@ -20,7 +20,7 @@ export interface UserAssignmentStatus {
 export interface LatestReadingResponse {
     previous_reading: number;
     month_year: string;
-    source: 'reading' | 'initial';
+    source: 'reading' | 'initial' | 'assignment';
 }
 
 export interface CurrentReadingResponse {

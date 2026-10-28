@@ -1,0 +1,74 @@
+<div class="bg-white rounded-lg shadow-md p-4 sm:p-6">
+  <div class="flex flex-wrap justify-between items-center gap-4 mb-5">
+    <div><h1 class="text-2xl font-bold text-gray-800">Gestión de Usuarios</h1>
+      <p class="text-sm text-slate-500 mt-1">Consulte los retiros y gestione el regreso de un usuario a la junta.</p></div>
+    <p-button label="Actualizar" icon="pi pi-refresh" [loading]="loading" [disabled]="loading" (onClick)="reload()"
+      styleClass="!bg-white !text-slate-600 !border-slate-300 hover:!bg-slate-50 !py-1.5 !px-3 !text-xs !font-semibold rounded-lg shadow-sm"></p-button>
+  </div>
+  <nav aria-label="Estado de usuarios" class="flex gap-1 border-b border-slate-200 mb-6">
+    <a routerLink="/layout/usuarios" class="inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold !text-slate-500 !no-underline border-b-2 border-transparent hover:!text-primary hover:bg-slate-50"><i class="pi pi-users" aria-hidden="true"></i>Activos</a>
+    <a routerLink="/layout/usuarios-retirados" aria-current="page" class="inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold !text-primary !no-underline border-b-2 border-primary"><i class="pi pi-history" aria-hidden="true"></i>Retirados</a>
+  </nav>
+
+  <div *ngIf="completed" role="status" class="flex flex-wrap items-center gap-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4 mb-5">
+    <i class="pi pi-check-circle text-primary text-xl" aria-hidden="true"></i>
+    <div class="flex-1 min-w-48"><p class="text-sm font-semibold text-slate-800">{{completed.action==='rejoin'?'Reingreso registrado':'Retiro completado'}} · {{completed.name}}</p>
+      <p class="text-xs text-slate-600 mt-1">{{completed.action==='rejoin'?'Siguiente paso: asigne los medidores que utilizará y registre su lectura de entrega.':'Ya puede revisar y confirmar el reingreso de este usuario.'}}</p></div>
+    <p-button *ngIf="completed.action==='rejoin'" label="Asignar medidores" icon="pi pi-arrow-right" iconPos="right" [routerLink]="['/layout/asignar-medidores']" [queryParams]="{user_id:completed.id}"
+      styleClass="!bg-primary !text-white !border-none !py-2 !px-3 !text-xs !font-semibold rounded-lg"></p-button>
+  </div>
+
+  <div *ngIf="error" role="alert" class="flex flex-wrap items-center gap-3 rounded-xl border border-red-100 bg-red-50 p-4 mb-4">
+    <i class="pi pi-exclamation-circle text-red-600" aria-hidden="true"></i><p class="text-sm text-red-700 flex-1">{{error}}</p>
+    <p-button label="Reintentar" [text]="true" (onClick)="reload()" styleClass="!text-red-700 !text-xs"></p-button>
+  </div>
+  <div *ngIf="loading && !rows.length" role="status" class="flex items-center justify-center gap-3 py-16 text-sm text-slate-500"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i>Cargando usuarios retirados…</div>
+  <div *ngIf="!loading && !error && !rows.length" class="rounded-xl border border-slate-100 bg-slate-50/40 px-5 py-14 text-center">
+    <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-primary"><i class="pi pi-users text-2xl" aria-hidden="true"></i></div>
+    <h2 class="text-base font-semibold text-slate-800">Aún no hay usuarios retirados</h2>
+    <p class="text-sm text-slate-500 max-w-[32rem] mx-auto mt-2 mb-5 leading-relaxed">Para registrar un retiro, abra la lista de usuarios activos y seleccione <strong class="font-medium text-slate-600">Registrar retiro</strong>. Aquí podrá consultar su historial, cobrar deudas o gestionar su reingreso.</p>
+    <p-button label="Ver usuarios activos" icon="pi pi-arrow-left" routerLink="/layout/usuarios"
+      styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-2 !px-4 !text-xs !font-semibold rounded-lg shadow-sm"></p-button>
+  </div>
+
+  <ng-container *ngIf="rows.length && !error">
+    <div class="flex items-start gap-3 rounded-xl bg-slate-50 border border-slate-100 p-4 mb-5">
+      <i class="pi pi-info-circle text-primary mt-0.5" aria-hidden="true"></i>
+      <div class="text-xs text-slate-600 leading-relaxed"><p class="font-semibold text-slate-700 mb-1">¿El usuario desea volver a la junta?</p>
+        Busque al usuario, pulse <strong>Reingresar</strong> y revise sus datos antes de confirmar. Las deudas se conservan y pueden cobrarse desde <strong>Cobros / recibos</strong>.</div>
+    </div>
+    <div class="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
+      <p-table [value]="filtered" dataKey="user_id" [loading]="loading" [paginator]="filtered.length>10" [rows]="10" [first]="first" (onPage)="first=$event.first" [rowsPerPageOptions]="[10,20,50]"
+        [showCurrentPageReport]="true" currentPageReportTemplate="Mostrando {first} a {last} de {totalRecords} usuarios" [tableStyle]="{'min-width':'48rem'}" styleClass="p-datatable-sm">
+        <ng-template pTemplate="caption">
+          <div class="flex flex-wrap items-center justify-between gap-3 py-3 px-4">
+            <div><span class="text-base font-semibold text-slate-800">Usuarios retirados</span><span class="ml-2 px-2 py-0.5 rounded-full bg-slate-100 text-xs text-slate-500">{{rows.length}}</span></div>
+            <p-iconfield iconPosition="left"><p-inputicon><i class="pi pi-search text-xs text-slate-400"></i></p-inputicon>
+              <input pInputText [(ngModel)]="search" (ngModelChange)="first=0" aria-label="Buscar usuario retirado por nombre o cédula" placeholder="Buscar por nombre o cédula…" class="!text-xs !py-2 !pl-8 !pr-3 !rounded-lg !border-slate-200 !bg-slate-50/50 w-full sm:w-72" />
+            </p-iconfield>
+          </div>
+        </ng-template>
+        <ng-template pTemplate="header"><tr>
+          <th class="!bg-slate-50 !text-slate-500 !text-xs !font-semibold !uppercase !py-3.5 !px-4">Usuario</th>
+          <th class="!bg-slate-50 !text-slate-500 !text-xs !font-semibold !uppercase !py-3.5 !px-4">Fecha de retiro</th>
+          <th class="!bg-slate-50 !text-slate-500 !text-xs !font-semibold !uppercase !py-3.5 !px-4 !text-right">Deuda pendiente</th>
+          <th class="!bg-slate-50 !text-slate-500 !text-xs !font-semibold !uppercase !py-3.5 !px-4 !text-right">Gestión</th>
+        </tr></ng-template>
+        <ng-template pTemplate="body" let-row><tr class="hover:bg-slate-50/40">
+          <td class="!py-4 !px-4"><p class="text-sm font-semibold text-slate-700">{{row.last_name}} {{row.first_name}}</p><p class="text-xs text-slate-400 mt-1">{{row.national_id}}</p></td>
+          <td class="!py-4 !px-4"><p class="text-sm text-slate-600">{{row.withdrawal_date ? (row.withdrawal_date | date:'dd/MM/yyyy') : 'Sin fecha histórica'}}</p>
+            <span *ngIf="row.assignments_to_close" class="inline-block mt-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Retiro por completar</span></td>
+          <td class="!py-4 !px-4 !text-right"><p class="text-sm font-semibold tabular-nums" [ngClass]="row.debt>0?'text-amber-700':'text-slate-600'">${{row.debt | number:'1.2-2'}}</p><p class="text-xs text-slate-400 mt-1">{{row.debt>0?'Disponible para cobro':'Sin deuda'}}</p></td>
+          <td class="!py-4 !px-4"><div class="flex justify-end items-center gap-2">
+            <p-button icon="pi pi-history" ariaLabel="Consultar historial" pTooltip="Consultar historial" tooltipPosition="top" [text]="true" (onClick)="open(row,'history')" styleClass="!text-slate-500 hover:!bg-slate-100 !w-8 !h-8"></p-button>
+            <p-button icon="pi pi-wallet" ariaLabel="Cobros y recibos" pTooltip="Cobros / recibos" tooltipPosition="top" [text]="true" [routerLink]="['/layout/facturas']" [queryParams]="{user_id:row.user_id}" styleClass="!text-slate-500 hover:!bg-slate-100 !w-8 !h-8"></p-button>
+            <p-button [label]="row.assignments_to_close?'Completar retiro':'Reingresar'" [icon]="row.assignments_to_close?'pi pi-file-edit':'pi pi-user-plus'" (onClick)="open(row,row.assignments_to_close?'withdraw':'rejoin')"
+              styleClass="!bg-white !text-primary !border-slate-300 hover:!bg-blue-50 !py-1.5 !px-3 !text-xs !font-semibold rounded-lg"></p-button>
+          </div></td>
+        </tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr><td colspan="4" class="!text-center !py-10"><i class="pi pi-search text-slate-300 text-2xl"></i><p class="text-sm text-slate-500 mt-3">No hay usuarios que coincidan con «{{search}}».</p><p-button label="Limpiar búsqueda" [text]="true" (onClick)="search='';first=0" styleClass="!text-primary !text-xs !mt-2"></p-button></td></tr></ng-template>
+      </p-table>
+    </div>
+  </ng-container>
+</div>
+<app-user-lifecycle [(visible)]="visible" [userId]="userId" [action]="action" (saved)="onSaved()"></app-user-lifecycle>

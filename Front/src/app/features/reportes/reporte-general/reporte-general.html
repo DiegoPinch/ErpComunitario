@@ -1,7 +1,7 @@
 <p-toast />
-<div class="flex flex-col md:flex-row gap-0 h-full bg-gray-50/30">
+<div class="reports-workspace flex flex-col md:flex-row gap-0 h-full bg-gray-50/30">
     <!-- Panel Izquierdo: Lista de Reportes -->
-    <div class="w-full md:w-80 bg-white shadow-sm border-r border-gray-100 flex flex-col h-full">
+    <div class="reports-sidebar w-full md:w-80 bg-white shadow-sm border-r border-gray-100 flex flex-col h-full">
         <!-- Header -->
         <div class="p-5 border-b border-gray-100 bg-white">
             <h2 class="text-xl font-bold text-gray-800 flex items-center gap-2 mb-4">
@@ -32,7 +32,7 @@
                 <ng-template let-report pTemplate="item">
                     <div class="flex items-center gap-3 py-2 w-full">
                         <div class="flex flex-col min-w-0 flex-1">
-                            <span class="font-bold text-gray-700 truncate leading-tight">{{ report.title }}</span>
+                            <span class="report-option-title font-bold text-gray-700 leading-tight">{{ report.title }}</span>
                             <div class="flex items-center gap-2 mt-1">
                                 <span *ngIf="report.filters.length > 0"
                                     class="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-600 font-bold">
@@ -46,7 +46,7 @@
                         </div>
 
                         <!-- Icono del reporte -->
-                        <div class="w-10 h-10 rounded-lg flex items-center justify-center text-white"
+                        <div class="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center text-white"
                             [style.background]="'linear-gradient(135deg, ' + report.gradientFrom + ', ' + report.gradientTo + ')'">
                             <i [class]="'pi ' + report.icon"></i>
                         </div>
@@ -57,7 +57,7 @@
     </div>
 
     <!-- Panel Derecho: Configuración del Reporte -->
-    <div class="flex-1 flex flex-col h-full overflow-hidden">
+    <div class="reports-content flex-1 flex flex-col h-full overflow-hidden">
 
         <!-- Área Central -->
         <div class="flex-1 overflow-y-auto p-4">
@@ -92,12 +92,72 @@
                         </div>
 
                         <!-- Descripción -->
-                        <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                        <div *ngIf="selectedReport.id !== 'daily-collections'" class="bg-slate-50 rounded-xl p-3 border border-slate-100">
                             <p class="text-sm text-slate-600">{{ selectedReport.description }}</p>
                         </div>
 
+                        <section *ngIf="selectedReport.id === 'daily-collections'" class="cash-workspace" aria-label="Cuadre de caja">
+                            <div class="cash-toolbar">
+                                <p>Seleccione una jornada, registre el efectivo contado y revise la diferencia.</p>
+                                <div class="cash-report-actions" aria-label="Reporte de la jornada">
+                                    <button type="button" class="cash-button secondary" (click)="previewPdf()" [disabled]="!selectedDate || loadingCollectionDays"><i class="pi pi-eye" aria-hidden="true"></i> Ver reporte</button>
+                                    <button type="button" class="cash-button quiet" (click)="exportReport('pdf')" [disabled]="!selectedDate || loadingCollectionDays"><i class="pi pi-file-pdf" aria-hidden="true"></i> PDF</button>
+                                    <button type="button" class="cash-button quiet" (click)="exportReport('excel')" [disabled]="!selectedDate || loadingCollectionDays"><i class="pi pi-file-excel" aria-hidden="true"></i> Excel</button>
+                                </div>
+                            </div>
+                            <div class="cash-layout">
+                                <aside class="cash-days" aria-label="Seleccionar jornada">
+                                    <div class="cash-section-title"><h4><span class="cash-step">1</span> Jornada</h4><span class="cash-muted">{{collectionDays.length}} fechas</span></div>
+                                    <label for="cash-year" class="cash-label">Año de recaudación</label>
+                                    <select id="cash-year" [(ngModel)]="collectionYear" (change)="onCollectionYearChange()" [disabled]="savingCount" class="cash-input"><option *ngFor="let year of collectionYears" [ngValue]="year">{{year}}</option></select>
+                                    <div class="cash-list-head"><span>Fecha / movimientos</span><span>Ingresos</span></div>
+                                    <div class="cash-day-list" [attr.aria-busy]="loadingCollectionDays">
+                                        <p *ngIf="loadingCollectionDays" class="cash-list-message" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando jornadas…</p>
+                                        <p *ngIf="!loadingCollectionDays && !collectionDaysError && !collectionDays.length" class="cash-list-message">No hay jornadas registradas en este año. Puede consultar otra fecha abajo.</p>
+                                        <div *ngIf="collectionDaysError" class="cash-list-message" role="alert"><p>No se pudieron cargar las jornadas.</p><button type="button" class="cash-button secondary" (click)="loadCollectionDays()">Reintentar</button></div>
+                                        <ng-container *ngIf="!loadingCollectionDays">
+                                            <button *ngFor="let row of collectionDays" type="button" class="cash-day" (click)="selectCollectionDay(row)" [disabled]="savingCount" [class.selected]="selectedDate === row.collection_date" [attr.aria-pressed]="selectedDate === row.collection_date">
+                                                <span class="cash-day-top"><strong>{{formatCollectionDate(row.collection_date)}}</strong><b>{{row.total_income | currency:'USD'}}</b></span>
+                                                <span class="cash-day-bottom"><span>{{row.movement_count}} {{row.movement_count === 1 ? 'movimiento' : 'movimientos'}}</span><span class="cash-status" [class.saved]="row.count_status === 'saved'" [class.outdated]="row.count_status === 'update_required'"><i [class]="row.count_status === 'saved' ? 'pi pi-check-circle' : (row.count_status === 'update_required' ? 'pi pi-refresh' : 'pi pi-clock')" aria-hidden="true"></i>{{row.count_status === 'saved' ? 'Guardado' : (row.count_status === 'update_required' ? 'Actualizar' : 'Sin guardar')}}</span></span>
+                                            </button>
+                                        </ng-container>
+                                    </div>
+                                    <div class="cash-other-date"><label for="cash-date" class="cash-label">Consultar otra fecha</label><input id="cash-date" type="date" [(ngModel)]="selectedDate" (change)="onCollectionDateChange()" [disabled]="savingCount" class="cash-input"></div>
+                                </aside>
+                                <section class="cash-count" aria-label="Conteo de efectivo">
+                                    <div class="cash-section-title"><h4><span class="cash-step">2</span> Conteo de efectivo</h4><span *ngIf="selectedDate" class="cash-date-badge"><i class="pi pi-calendar" aria-hidden="true"></i>{{formatCollectionDate(selectedDate)}}</span></div>
+                                    <div *ngIf="!selectedDate" class="cash-empty"><span class="cash-empty-icon"><i class="pi pi-wallet" aria-hidden="true"></i></span><h5>Elija una jornada para comenzar</h5><p>Aquí verá el efectivo esperado y podrá registrar su conteo.</p><span><i class="pi pi-arrow-left" aria-hidden="true"></i> Seleccione una fecha de la lista</span></div>
+                                    <ng-container *ngIf="selectedDate">
+                                        <div *ngIf="loadingCollectionDays" class="cash-list-message" role="status">Consultando los importes de la jornada…</div>
+                                        <div *ngIf="!loadingCollectionDays" class="cash-count-body">
+                                            <div *ngIf="selectedCollectionDay as day" class="cash-totals">
+                                                <div><span>Ingresos en efectivo</span><strong>{{day.cash_income | currency:'USD'}}</strong></div>
+                                                <div><span>Salidas en efectivo</span><strong>{{day.cash_out | currency:'USD'}}</strong></div>
+                                                <div class="expected"><span>Efectivo esperado</span><strong>{{day.expected_cash | currency:'USD'}}</strong></div>
+                                            </div>
+                                            <p class="cash-scope"><i class="pi pi-info-circle" aria-hidden="true"></i> El conteo corresponde al efectivo de esta jornada. No incluye bancos ni saldo de días anteriores.</p>
+                                            <p *ngIf="!selectedCollectionDay" class="cash-notice">Esta fecha no figura en las jornadas cargadas. Puede consultar el reporte; el sistema validará los importes al guardar.</p>
+                                            <p *ngIf="selectedCollectionDay?.has_count" class="cash-notice" [class.needs-update]="selectedCollectionDay?.count_status === 'update_required'"><i [class]="selectedCollectionDay?.count_status === 'update_required' ? 'pi pi-refresh' : 'pi pi-history'" aria-hidden="true"></i>{{selectedCollectionDay?.count_status === 'update_required' ? 'Los movimientos cambiaron después del último conteo. Revise y guarde la actualización.' : 'Este conteo ya está guardado. Las correcciones conservan el historial.'}}</p>
+                                            <div class="cash-entry">
+                                                <label for="cash-counted" class="cash-label">Efectivo contado <span aria-hidden="true">*</span></label>
+                                                <div class="cash-money-input"><span aria-hidden="true">$</span><input id="cash-counted" type="number" min="0" step="0.01" [(ngModel)]="countedCash" [disabled]="savingCount" placeholder="0.00" aria-describedby="cash-count-help" required></div>
+                                                <small id="cash-count-help">Ingrese el importe que contó físicamente.</small>
+                                            </div>
+                                            <div class="cash-difference" aria-live="polite" [class.balanced]="cashCountDifference === 0" [class.shortage]="cashCountDifference !== null && cashCountDifference < 0" [class.surplus]="cashCountDifference !== null && cashCountDifference > 0">
+                                                <span><i [class]="cashCountDifference === 0 ? 'pi pi-check-circle' : 'pi pi-calculator'" aria-hidden="true"></i><span><strong>{{cashDifferenceLabel}}</strong><small>{{cashCountDifference === null ? 'Se mostrará al ingresar el conteo.' : 'Comparación del importe ingresado con el esperado.'}}</small></span></span>
+                                                <b *ngIf="cashCountDifference !== null">{{cashDifferenceAmount | currency:'USD'}}</b><b *ngIf="cashCountDifference === null">—</b>
+                                            </div>
+                                            <label for="cash-reason" class="cash-label">Observación <span aria-hidden="true">*</span></label>
+                                            <textarea id="cash-reason" maxlength="255" rows="2" [(ngModel)]="countReason" [disabled]="savingCount" placeholder="Ej.: Conteo al finalizar la jornada." class="cash-input" required></textarea>
+                                            <div class="cash-save-footer"><span>Guarda el conteo y su diferencia.</span><button type="button" class="cash-button primary" (click)="saveCashCount()" [disabled]="savingCount || countedCash === null || countedCash < 0 || !countReason.trim()"><i [class]="savingCount ? 'pi pi-spin pi-spinner' : 'pi pi-save'" aria-hidden="true"></i>{{savingCount ? 'Guardando…' : (selectedCollectionDay?.has_count ? 'Guardar corrección' : 'Guardar arqueo')}}</button></div>
+                                        </div>
+                                    </ng-container>
+                                </section>
+                            </div>
+                        </section>
+
                         <!-- Layout 2 Columnas: Configuración | Exportación -->
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div *ngIf="selectedReport.id !== 'daily-collections'" class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <!-- Columna Izquierda: Configuración -->
                             <div class="flex flex-col gap-3">
                                 <!-- Filtros de Mes -->
@@ -132,65 +192,6 @@
                                     </div>
                                 </div>
 
-                                <!-- Flujo guiado del arqueo diario -->
-                                <div *ngIf="selectedReport.id === 'daily-collections'" class="flex flex-col gap-4">
-                                    <section class="rounded-xl border-2 border-blue-100 bg-blue-50/40 p-4">
-                                        <h4 class="font-bold text-slate-800"><span class="inline-flex w-7 h-7 mr-2 rounded-full bg-blue-600 text-white items-center justify-center">1</span>Elija el año</h4>
-                                        <p class="text-sm text-slate-600 mt-2">Buscaremos automáticamente los días en que hubo cobros.</p>
-                                        <select [(ngModel)]="collectionYear" (change)="loadCollectionDays()" class="mt-3 w-full h-12 px-3 rounded-lg border border-slate-300 bg-white text-base font-bold">
-                                            <option *ngFor="let year of collectionYears" [ngValue]="year">Año {{year}}</option>
-                                        </select>
-                                    </section>
-
-                                    <section class="rounded-xl border-2 border-blue-100 p-4">
-                                        <h4 class="font-bold text-slate-800"><span class="inline-flex w-7 h-7 mr-2 rounded-full bg-blue-600 text-white items-center justify-center">2</span>Elija la jornada</h4>
-                                        <p class="text-sm text-slate-600 mt-2 mb-3">Toque la fecha de la sesión que desea revisar.</p>
-                                        <p *ngIf="loadingCollectionDays" class="rounded-lg bg-slate-50 p-4 text-center text-sm text-slate-600">Buscando jornadas...</p>
-                                        <p *ngIf="!loadingCollectionDays && collectionDays.length === 0" class="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">No se encontraron cobros en este año.</p>
-                                        <div class="max-h-72 overflow-y-auto flex flex-col gap-2">
-                                            <button *ngFor="let row of collectionDays" type="button" (click)="selectCollectionDay(row)"
-                                                class="text-left rounded-xl border-2 p-3 hover:border-blue-400"
-                                                [class.border-blue-600]="selectedDate === row.collection_date"
-                                                [class.bg-blue-50]="selectedDate === row.collection_date">
-                                                <div class="flex justify-between items-center gap-3">
-                                                    <span class="font-bold text-base">{{formatCollectionDate(row.collection_date)}}</span>
-                                                    <span class="font-bold">${{row.total_income | number:'1.2-2'}}</span>
-                                                </div>
-                                                <div class="flex justify-between items-center gap-3 text-sm mt-2">
-                                                    <span>{{row.movement_count}} cobros</span>
-                                                    <strong [class.text-emerald-700]="row.count_status === 'saved'" [class.text-amber-700]="row.count_status !== 'saved'">
-                                                        {{row.count_status === 'saved' ? '✓ Guardado' : (row.count_status === 'update_required' ? '⚠ Actualizar' : 'Pendiente')}}
-                                                    </strong>
-                                                </div>
-                                            </button>
-                                        </div>
-                                        <details class="mt-3 text-sm">
-                                            <summary class="cursor-pointer font-semibold text-blue-700">No encuentro la fecha</summary>
-                                            <p class="text-slate-600 my-2">Use esta opción solamente si la jornada no aparece en la lista.</p>
-                                            <input type="date" [(ngModel)]="selectedDate" (change)="onCollectionDateChange()" class="w-full h-11 px-3 rounded-lg border border-slate-300">
-                                        </details>
-                                    </section>
-
-                                    <section class="rounded-xl border-2 p-4" [class.border-emerald-200]="selectedDate" [class.border-slate-200]="!selectedDate">
-                                        <h4 class="font-bold text-slate-800"><span class="inline-flex w-7 h-7 mr-2 rounded-full bg-emerald-600 text-white items-center justify-center">3</span>Cuente y guarde el efectivo</h4>
-                                        <p *ngIf="!selectedDate" class="mt-3 rounded-lg bg-slate-100 p-4 text-center text-slate-600">Primero elija una jornada en el paso 2.</p>
-                                        <div *ngIf="selectedDate" class="flex flex-col gap-3 mt-3">
-                                            <div class="rounded-lg bg-emerald-50 border border-emerald-100 p-3">
-                                                <div class="font-bold text-lg">Jornada: {{formatCollectionDate(selectedDate)}}</div>
-                                                <div *ngIf="selectedCollectionDay" class="flex justify-between mt-2"><span>Efectivo que debe existir:</span><strong class="text-emerald-700 text-lg">${{selectedCollectionDay.expected_cash | number:'1.2-2'}}</strong></div>
-                                                <div *ngIf="selectedCollectionDay?.has_count" class="mt-2 text-sm text-emerald-800">Este arqueo ya fue guardado. Puede corregirlo sin borrar el historial anterior.</div>
-                                            </div>
-                                            <label class="font-semibold">¿Cuánto efectivo contó físicamente?</label>
-                                            <input type="number" min="0" step="0.01" [(ngModel)]="countedCash" placeholder="Escriba el valor contado" class="h-12 border rounded-lg px-3 text-lg">
-                                            <label class="font-semibold">Observación</label>
-                                            <input type="text" maxlength="255" [(ngModel)]="countReason" placeholder="Ejemplo: Conteo al terminar la sesión" class="h-12 border rounded-lg px-3">
-                                            <button type="button" (click)="saveCashCount()" [disabled]="savingCount || countedCash === null || !countReason.trim()" class="h-12 rounded-lg bg-emerald-600 text-white font-bold text-base disabled:bg-slate-300 disabled:text-slate-500">
-                                                {{savingCount ? 'Guardando...' : (selectedCollectionDay?.has_count ? 'Guardar corrección' : 'Guardar arqueo')}}
-                                            </button>
-                                            <p *ngIf="countedCash === null || !countReason.trim()" class="text-sm text-amber-700 text-center">Escriba el efectivo contado y una observación para poder guardar.</p>
-                                        </div>
-                                    </section>
-                                </div>
                                 <div *ngIf="needsDateRangeFilter()">
                                     <label class="text-[9px] font-bold text-gray-400 uppercase mb-2 block">Rango de Fechas</label>
                                     <div class="flex flex-col gap-2">
@@ -245,10 +246,6 @@
                                 <!-- Opciones de Formato -->
                                 <div class="bg-slate-50 rounded-xl p-3 border border-slate-100 flex-1">
                                     <h4 *ngIf="selectedReport.id !== 'daily-collections'" class="text-[9px] font-bold text-slate-400 uppercase mb-3">Formatos disponibles</h4>
-                                    <div *ngIf="selectedReport.id === 'daily-collections'" class="mb-4">
-                                        <h4 class="font-bold text-slate-800"><span class="inline-flex w-7 h-7 mr-2 rounded-full bg-sky-600 text-white items-center justify-center">4</span>Revise el reporte</h4>
-                                        <p class="text-sm text-slate-600 mt-2">Después de elegir la jornada puede verla en pantalla, PDF o Excel.</p>
-                                    </div>
                                     <div class="flex flex-col gap-2">
                                         <div
                                             class="flex items-center gap-3 p-2 bg-white rounded-lg border border-slate-100">

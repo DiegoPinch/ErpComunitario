@@ -8,6 +8,7 @@ const createInvoiceConcept = async (ic) => {
   try {
     await connection.beginTransaction();
     await lockFinancialLedger(connection);
+    if(user_id) await require('../utils/membership').assertActive(connection,user_id,billing_month);
 
     // 1. Get the concept details
     const [conceptRows] = await connection.query(
@@ -68,13 +69,15 @@ const createInvoiceConcept = async (ic) => {
 
     // 3. Double check the invoice status if we have the ID
     if (invoice_id) {
-      const [inv] = await connection.query('SELECT status FROM invoices WHERE invoice_id = ?', [invoice_id]);
+      const [inv] = await connection.query('SELECT status,user_id,billing_month FROM invoices WHERE invoice_id = ?', [invoice_id]);
       if (inv.length === 0) {
         throw new Error('Factura no encontrada.');
       }
       if (inv[0]?.status === 'paid') {
         throw new Error('No se puede asignar rubros a una factura ya cobrada.');
       }
+      await require('../utils/invoiceCredit').assertNoAdvance(connection,invoice_id);
+      await require('../utils/membership').assertActive(connection,inv[0].user_id,inv[0].billing_month);
     } else {
       throw new Error('Factura no identificada.');
     }
@@ -116,6 +119,7 @@ const deleteInvoiceConcept = async (id) => {
     const [concepts] = await connection.query('SELECT concept_type FROM additional_concepts WHERE concept_id=?',[rows[0].concept_id]);
     if (concepts[0]?.concept_type === 'fine') throw Object.assign(new Error('Corrija la multa desde la asistencia'), {status:409});
     if (rows[0].status === 'paid') throw Object.assign(new Error('No se puede eliminar un rubro de una factura ya cobrada.'), { status: 409 });
+    await require('../utils/invoiceCredit').assertNoAdvance(connection,rows[0].invoice_id);
     const [result] = await connection.query('DELETE FROM invoice_concept WHERE id=?', [id]);
     await connection.query('CALL sp_update_invoice_total(?)', [rows[0].invoice_id]);
     await connection.commit();

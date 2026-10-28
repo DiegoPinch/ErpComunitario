@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.spec.json","include":["src/**/*.d.ts","src/app/features/caja/cortes-caja/cortes-caja.spec.ts"]}

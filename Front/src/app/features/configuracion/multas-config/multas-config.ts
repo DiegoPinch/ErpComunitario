@@ -56,6 +56,7 @@ export class MultasConfig implements OnInit {
     name: ['', Validators.required],
     fine_type: ['session', Validators.required],
     default_amount: [null, [Validators.required, Validators.min(0)]],
+    late_amount: [1, [Validators.required, Validators.min(0), Validators.max(99999999.99)]],
     description: ['']
   });
 
@@ -74,6 +75,7 @@ export class MultasConfig implements OnInit {
     this.configs$ = this.configsService.getConfigs().pipe(
       map(configs => configs.map(c => ({
         ...c,
+        late_display: '$' + Number(c.late_amount ?? 1).toFixed(2),
         amount_display: `$${parseFloat(c.default_amount.toString()).toFixed(2)}`,
         type_display: c.fine_type === 'minga' ? 'MINGA' : 'SESIÓN'
       })))
@@ -89,7 +91,8 @@ export class MultasConfig implements OnInit {
         type: 'tag',
         tagSeverity: (val: string) => val === 'MINGA' ? 'warning' : 'success'
       },
-      { field: 'amount_display', header: 'Monto por Defecto' },
+      { field: 'amount_display', header: 'Inasistencia' },
+      { field: 'late_display', header: 'Atraso' },
       { field: 'description', header: 'Descripción' }
     ];
   }
@@ -112,6 +115,7 @@ export class MultasConfig implements OnInit {
       name: '',
       fine_type: 'session',
       default_amount: null,
+      late_amount: 1,
       description: ''
     });
     this.configDialog = true;

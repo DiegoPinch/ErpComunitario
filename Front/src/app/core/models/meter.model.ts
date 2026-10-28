@@ -3,6 +3,7 @@ export interface Meter {
     code: string;
     type: 'consumo' | 'riego';
     initial_reading: number;
+    delivery_reading?: number;
     installation_date: string;
     active: boolean;
     is_assigned?: boolean;

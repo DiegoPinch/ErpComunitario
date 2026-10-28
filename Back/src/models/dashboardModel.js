@@ -1,4 +1,5 @@
 const pool=require('../config/db');
+const {invoiceSettlements}=require('../utils/invoiceSettlements');
 const {getCashBalanceReport}=require('./reportsModel');
 const {getReceivables}=require('./receivablesModel');
 const {monthWindow}=require('../utils/fineSafety');
@@ -19,12 +20,13 @@ async function getDashboardStats(month=monthWindow().current){
       WHERE r.month_year BETWEEN ? AND ? AND i.status<>'cancelled' GROUP BY r.month_year`,[`${year}-01`,`${year}-12`]),
     pool.query(`SELECT 'Facturas' category,COALESCE(SUM(invoice_amount),0) amount FROM payments WHERE status='posted' AND DATE_FORMAT(payment_date,'%Y-%m')=?
       UNION ALL SELECT 'Abonos a cuentas por cobrar',COALESCE(SUM(amount_paid),0) FROM debt_payments WHERE status='posted' AND DATE_FORMAT(payment_date,'%Y-%m')=?
-      UNION ALL SELECT 'Ingresos extraordinarios',COALESCE(SUM(amount),0) FROM other_incomes WHERE status='posted' AND DATE_FORMAT(income_date,'%Y-%m')=?`,[month,month,month]),
+      UNION ALL SELECT 'Ingresos extraordinarios',COALESCE(SUM(amount),0) FROM other_incomes WHERE status='posted' AND advance_entry_id IS NULL AND DATE_FORMAT(income_date,'%Y-%m')=?
+      UNION ALL SELECT 'Anticipos recibidos',COALESCE(SUM(amount),0) FROM other_incomes WHERE status='posted' AND advance_entry_id IS NOT NULL AND DATE_FORMAT(income_date,'%Y-%m')=?`,[month,month,month,month]),
     pool.query('SELECT COUNT(*) count FROM users WHERE status=TRUE'),
     pool.query(`SELECT i.billing_month month,SUM(i.total_amount) billed,
       SUM(COALESCE(p.paid,0)) collected,
       SUM(GREATEST(i.total_amount-COALESCE(p.paid,0),0)) pending
-      FROM invoices i LEFT JOIN (SELECT invoice_id,SUM(invoice_amount) paid FROM payments
+      FROM invoices i LEFT JOIN (SELECT invoice_id,SUM(invoice_amount) paid FROM ${invoiceSettlements} settlements
         WHERE status='posted' GROUP BY invoice_id) p ON p.invoice_id=i.invoice_id
       WHERE i.status<>'cancelled' AND i.billing_month BETWEEN ? AND ?
       GROUP BY i.billing_month`,[`${year}-01`,`${year}-12`])

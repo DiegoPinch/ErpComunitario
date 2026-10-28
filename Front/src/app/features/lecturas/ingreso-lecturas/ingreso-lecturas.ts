@@ -70,6 +70,7 @@ export class IngresoLecturas implements OnInit {
   //formato para la lectura anterior
   getFormattedPreviousMonth(): string {
     if (!this.previousReadingData) return '---';
+    if (this.previousReadingData.source === 'assignment') return 'LECT. DE ENTREGA';
 
     if (this.previousReadingData.source === 'initial') {
       return 'LECT. INICIAL';

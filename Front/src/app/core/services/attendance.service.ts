@@ -9,7 +9,7 @@ export interface UserAttendance {
   locked: boolean;
   lock_reason?: string;
   attendance_id?: number | null;
-  attended: 'yes' | 'no' | 'justified';
+  attended: 'yes' | 'no' | 'justified' | 'late';
   observations?: string | null;
   invoice_status?: 'pending' | 'partial' | 'paid' | 'cancelled' | null;
 }
@@ -23,6 +23,10 @@ export class AttendanceService {
 
   getAttendanceByMeeting(meetingId: number): Observable<UserAttendance[]> {
     return this.http.get<UserAttendance[]>(`${this.apiUrl}/meeting/${meetingId}`);
+  }
+
+  saveRecord(meetingId: number, payload: object): Observable<{ record: UserAttendance }> {
+    return this.http.post<{ record: UserAttendance }>(`${this.apiUrl}/record/${meetingId}`, payload);
   }
 
   preview(meetingId: number, payload: object): Observable<any> {

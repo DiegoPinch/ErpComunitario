@@ -28,3 +28,27 @@ const assertAccountingSchema = async db => {
 };
 
 module.exports = { readSchema, assertAccountingSchema };
+module.exports.assertAdvancesSchema=async db=>{
+  const schema=await readSchema(db);
+  if(!schema.has('member_advances','snapshot_json')||!schema.has('advance_invoice_items','amount')||
+    !schema.has('other_incomes','advance_entry_id')||!schema.has('expenses','advance_entry_id')||!schema.has('advance_concept_items','amount'))
+    throw new Error('Migración de anticipos pendiente: ejecute scripts/run-advances-migration.js --database=NOMBRE --apply');
+};
+module.exports.assertAttendanceLateSchema=async db=>{
+  const schema=await readSchema(db);
+  const [[column]]=await db.query(`SELECT COLUMN_TYPE FROM information_schema.columns
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='attendance' AND COLUMN_NAME='attended'`);
+  if(!schema.has('meetings','late_fine_amount') || !schema.has('fine_configurations','late_amount') || !column?.COLUMN_TYPE.includes("'late'")) {
+    throw new Error('Migración de atrasos pendiente: ejecute scripts/run-attendance-late-migration.js --database=NOMBRE --apply');
+  }
+};
+module.exports.assertMembershipSchema=async db=>{
+  const schema=await readSchema(db);
+  if(!schema.has('user_service_periods','start_date') || !schema.has('meter_history','opening_reading')) {
+    throw new Error('Migración de socios pendiente: ejecute scripts/run-membership-migration.js --database=NOMBRE --apply');
+  }
+  for(const name of ['sp_record_reading_and_invoice','sp_apply_global_concept']) {
+    const [[routine]]=await db.query('SHOW CREATE PROCEDURE '+name);
+    if(!routine['Create Procedure'].includes('membership_lifecycle_v1')) throw new Error('Rutina sin protección de retiro: reaplique run-membership-migration.js después de la migración contable');
+  }
+};

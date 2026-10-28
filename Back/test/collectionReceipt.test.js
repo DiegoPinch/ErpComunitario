@@ -18,3 +18,15 @@ test('no se entrega un PDF cuando falta un movimiento o no concilia el cambio',a
   await assert.rejects(renderCollectionReceipt({...receipt(),change_amount:7}),/no concilia/);
   await assert.rejects(renderCollectionReceipt({...receipt(),net_received:100}),/no concilia/);
 });
+
+test('tickets térmicos conservan el ancho de facturas y dividen detalles extensos',async()=>{
+  const pdf=await renderCollectionReceipt({...receipt(),collection_id:1,customer:'SOCIO DE PRUEBA',
+    national_id:'0000000001',payment_date:'2026-10-19T12:00:00Z',payment_method:'cash',status:'posted',
+    items:[{key:'F-1',kind:'invoice',document_id:1,month:'2026-09',amount:7,status:'posted',
+      concepts:Array.from({length:100},(_,i)=>({description:'Concepto de prueba '+i,amount:0.07}))},
+      {key:'D-1',kind:'debt',document_id:1,description:'Abono convenio',amount:85,status:'posted'}]});
+  const boxes=[...pdf.toString('latin1').matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)];
+  assert.ok(boxes.length>2,'el detalle largo debe continuar en más tickets');
+  assert.ok(boxes.every(([,width,height])=>Number(width)===204 && Number(height)<=800));
+  assert.ok(pdf.toString('latin1').trimEnd().endsWith('%%EOF'));
+});

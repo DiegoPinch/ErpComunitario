@@ -1,3 +1,4 @@
+const credit=require('../utils/invoiceCredit');
 const pool = require('../config/db');
 const { money } = require('../utils/accountingRules');
 const { assertAccountingDateOpen, lockFinancialLedger } = require('../utils/periodLock');
@@ -39,9 +40,9 @@ const getCurrentBalance = () => calculateCurrentBalance(pool);
 const getGlobalDebt = async () => {
     const [globalDebtResult] = await pool.query(`
         SELECT 
-            (SELECT COALESCE(SUM(total_amount), 0) FROM invoices WHERE status = 'pending') +
+            (SELECT COALESCE(SUM(${credit.outstanding()}), 0) FROM invoices i WHERE status = 'pending') +
             (SELECT COALESCE(SUM(remaining_amount), 0) FROM payment_agreements WHERE status = 'active') -
-            (SELECT COALESCE(SUM(COALESCE(ic.amount_snapshot, ac.amount)), 0)
+            (SELECT COALESCE(SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})), 0)
                FROM invoice_concept ic
                JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
                JOIN invoices i ON i.invoice_id=ic.invoice_id
@@ -59,7 +60,7 @@ const getCollectionByConcept = async () => {
         SELECT 
             ac.concept_id,
             ac.description,
-            SUM(COALESCE(ic.amount_snapshot, ac.amount)) as total_collected
+            SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})) as total_collected
         FROM invoice_concept ic
         JOIN additional_concepts ac ON ic.concept_id = ac.concept_id
         JOIN invoices i ON ic.invoice_id = i.invoice_id
@@ -162,6 +163,7 @@ const updateExpense = async (id, expenseData, systemUserId) => {
             return 0;
         }
         const previous = currentExpense[0];
+        if(previous.advance_entry_id) throw Object.assign(new Error('Gestione esta devolución desde Anticipos de socios para conservar su saldo'),{status:409});
         await assertAccountingDateOpen(connection, previous.expense_date);
         await assertAccountingDateOpen(connection, expense_date);
         const balances = await calculateCurrentBalance(connection);
@@ -210,6 +212,7 @@ const deleteExpense = async (id, systemUserId, reason) => {
             return 0;
         }
         await assertAccountingDateOpen(connection, rows[0].expense_date);
+        if(rows[0].advance_entry_id) throw Object.assign(new Error('Anule esta devolución desde Anticipos de socios'),{status:409});
         const finalReason = String(reason || 'Anulación confirmada desde el módulo de egresos').trim();
         const [result] = await connection.query(
             "UPDATE expenses SET status='voided', voided_at=NOW(), voided_by=?, void_reason=? WHERE expense_id=?",
@@ -232,6 +235,7 @@ const deleteExpense = async (id, systemUserId, reason) => {
 };
 
 module.exports = {
+    calculateCurrentBalance,
     getCurrentBalance,
     getGlobalDebt,
     getCollectionByConcept,

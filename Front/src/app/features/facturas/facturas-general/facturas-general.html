@@ -6,41 +6,25 @@
         [disabled]="paymentProcessing" (click)="retryPendingCollection()"></p-button>
 </div>
 <div *ngIf="recoveryError" class="m-4 p-4 bg-red-50 text-red-800" role="alert">{{recoveryError}}</div>
-<div *ngIf="lastCollectionId" class="m-4 p-4 rounded-xl border border-blue-200 bg-blue-50" role="status">
-    <strong>Comprobante completo del cobro #{{lastCollectionId}}</strong>
-    <p *ngIf="receiptError">{{receiptError}}</p>
-    <p-button label="Abrir PDF completo / imprimir" icon="pi pi-file-pdf" [loading]="receiptLoading"
-        [disabled]="receiptLoading" (click)="onOpenCollectionReceipt(lastCollectionId)"></p-button>
-</div>
-<div *ngIf="selectedUser" class="mx-4 mb-3 flex items-center gap-3">
-    <p-button label="Historial de cobros y recibos completos" icon="pi pi-history" [disabled]="loadingUser"
-        (click)="showCollections=true"></p-button>
-    <span *ngIf="loadingUser || quoteLoading" role="status">Actualizando importes...</span>
-</div>
+<p *ngIf="receiptError" class="mx-4 my-2 text-sm text-red-800" role="alert">{{receiptError}}</p>
 
-<div class="flex flex-col md:flex-row gap-0 h-full bg-gray-50/30">
+<div class="collection-shell">
     <!-- Panel Izquierdo: Lista de Usuarios con Facturas Pendientes -->
-    <div class="w-full md:w-80 bg-white shadow-sm border-r border-gray-100 flex flex-col h-full">
+    <div class="collection-users bg-white border-r border-gray-100 flex flex-col">
         <div class="p-5 border-b border-gray-100 bg-white">
             <h2 class="text-xl font-bold text-gray-800 flex items-center gap-2 mb-4">
                 <i class="pi pi-wallet text-blue-500"></i>
                 Cobros
             </h2>
 
-            <div class="grid grid-cols-3 gap-2">
-                <div class="bg-blue-50 p-2 rounded-lg text-center">
-                    <span class="block text-[10px] text-blue-600 font-medium uppercase tracking-tighter">Facturas</span>
-                    <span class="text-base font-bold text-blue-700">{{stats.total_pending}}</span>
+            <div class="collection-stats">
+                <div class="stats-debt">
+                    <span>Deuda total</span>
+                    <strong tabindex="0" aria-label="Importe total de deuda">${{stats.total_amount | number:'1.2-2'}}</strong>
                 </div>
-                <div class="bg-indigo-50 p-2 rounded-lg text-center">
-                    <span class="block text-[10px] text-indigo-600 font-medium uppercase tracking-tighter">Deuda
-                        Total</span>
-                    <span class="text-base font-bold text-indigo-700">${{stats.total_amount | number:'1.2-2'}}</span>
-                </div>
-                <div class="bg-purple-50 p-2 rounded-lg text-center">
-                    <span
-                        class="block text-[10px] text-purple-600 font-medium uppercase tracking-tighter">Morosos</span>
-                    <span class="text-base font-bold text-purple-700">{{stats.users_with_debt}}</span>
+                <div class="stats-counts">
+                    <div><span>Facturas</span><strong>{{stats.total_pending}}</strong></div>
+                    <div><span>Morosos</span><strong>{{stats.users_with_debt}}</strong></div>
                 </div>
             </div>
         </div>
@@ -57,6 +41,7 @@
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="font-bold text-gray-700 truncate leading-tight">{{ user.user_name }}</span>
                             <span class="text-[10px] text-gray-500 font-mono mt-1">{{ user.national_id }}</span>
+                            <span *ngIf="user.user_active === 0 || user.user_active === false" class="text-xs text-amber-700">Retirado · cobros pendientes</span>
                         </div>
 
                         <!-- Badge de facturas -->
@@ -64,7 +49,8 @@
                             class="px-2 py-1 rounded-full bg-red-100 text-red-600 text-[10px] font-bold">
                             {{ getPendingCount(user) }} fact.
                         </div>
-                        <div *ngIf="getPendingCount(user) === 0"
+                        <div *ngIf="getPendingCount(user) === 0 && user.total_debt > 0" class="text-xs text-amber-700">Deuda pendiente</div>
+                        <div *ngIf="getPendingCount(user) === 0 && !(user.total_debt > 0)"
                             class="px-2 py-1 rounded-full bg-blue-50 text-blue-500 text-[10px] font-bold">
                             Al día
                         </div>
@@ -75,288 +61,178 @@
     </div>
 
     <!-- Panel Derecho: Detalle de Facturas -->
-    <div class="flex-1 flex flex-col h-full overflow-hidden">
+    <div class="collection-main flex-1 flex flex-col min-w-0">
         <!-- Header -->
-        <div class="bg-white p-4 border-b border-gray-100 flex items-center shadow-sm z-10">
-            <div class="w-1/4">
-                <!-- Espacio reservado o para futuros filtros globales -->
-            </div>
-
-            <div *ngIf="selectedUser" class="flex-1 flex justify-center items-center gap-2">
+        <div class="collection-header bg-white p-4 border-b border-gray-100 flex flex-wrap items-center gap-3 shadow-sm z-10">
+            <div *ngIf="selectedUser" class="collection-user-name flex-1 flex items-center gap-2 min-w-0">
                 <i class="pi pi-user text-blue-500 text-lg"></i>
                 <span
                     class="text-lg font-black text-slate-800 uppercase tracking-tight">{{selectedUser.user_name}}</span>
+                <span *ngIf="selectedUser.user_active === 0 || selectedUser.user_active === false" class="text-xs text-amber-700">Retirado · conserva su historial</span>
             </div>
 
-            <div *ngIf="selectedUser" class="w-1/4 flex justify-end">
-                <p-button (click)="onViewAllInvoices()" label="Ver Historial / Tablas" icon="pi pi-table"
+            <div *ngIf="selectedUser" class="flex flex-wrap items-center justify-end gap-2">
+                <a routerLink="/layout/anticipos" [queryParams]="{userId:selectedUser.user_id}" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg text-slate-600 bg-white hover:bg-slate-50"><i class="pi pi-wallet mr-1"></i> Anticipos <span *ngIf="selectedUser.advance_balance>0">· {{selectedUser.advance_balance|currency:'USD'}}</span></a>
+                <p-button (click)="onViewAllInvoices()" label="Ver Historial / Tablas" icon="pi pi-table" [disabled]="loadingUser || !!userLoadError"
                     [text]="true" styleClass="p-button-outlined !text-slate-600 hover:!bg-slate-50 !border-slate-300 !py-1.5 !px-3 !text-xs !font-semibold rounded-lg shadow-sm transition-all duration-150 cursor-pointer">
+                </p-button>
+                <p-button (click)="onOpenCollections()" label="Recibos / Imprimir" icon="pi pi-print"
+                    [disabled]="loadingUser || !!userLoadError" [text]="true"
+                    styleClass="p-button-outlined !bg-white !text-slate-600 hover:!bg-slate-50 !border-slate-300 !py-1.5 !px-3 !text-xs !font-semibold rounded-lg shadow-sm transition-all duration-150 cursor-pointer">
                 </p-button>
             </div>
         </div>
 
         <!-- Área Central -->
-        <div class="flex-1 overflow-y-auto p-6 bg-gray-50/50">
+        <div class="collection-content flex-1 bg-gray-50/50">
+            <div *ngIf="loadingUser" class="collection-load-state" role="status" aria-live="polite">
+                <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+                <div><strong>Cargando facturas y saldos…</strong><p>Puede seleccionar otro socio mientras espera.</p></div>
+            </div>
+            <div *ngIf="userLoadError" class="collection-load-state collection-load-error" role="alert">
+                <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                <div><strong>No se pudieron cargar los saldos</strong><p>{{userLoadError}}</p></div>
+                <p-button label="Reintentar" icon="pi pi-refresh" [text]="true" (click)="onSelectUser({value:selectedUser})"></p-button>
+            </div>
             <!-- Empty State -->
             <div *ngIf="!selectedUser" class="flex flex-col items-center justify-center text-center py-20 px-4 opacity-40 w-full mx-auto">
                 <div class="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mb-4">
                     <i class="pi pi-inbox text-3xl text-slate-400"></i>
                 </div>
                 <h3 class="text-lg font-bold text-slate-500">Seleccione un usuario</h3>
-                <p class="text-xs text-slate-400 mt-2 max-w-sm mx-auto leading-relaxed">
+                <p class="text-xs text-slate-400 mt-2 max-w-[24rem] mx-auto leading-relaxed">
                     Busque un usuario para gestionar sus facturas.
                 </p>
             </div>
 
-            <!-- Factura Seleccionada o Resumen de Deuda -->
-            <div *ngIf="selectedInvoices.length > 0" class="max-w-6xl mx-auto animate-fade-in">
-
-                <!-- Alerta de Deuda Múltiple -->
-                <div *ngIf="selectedUser && getPendingCount(selectedUser) > 1"
-                    class="mb-6 p-4 bg-red-50 border-l-4 border-red-500 rounded-r-xl flex items-center justify-between shadow-sm">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center">
-                            <i class="pi pi-exclamation-triangle text-xl"></i>
-                        </div>
+            <!-- Listas amplias y resumen compacto; se conservan las acciones de cobro existentes. -->
+            <div *ngIf="selectedUser && !loadingUser && !userLoadError && (getPendingCount(selectedUser) > 0 || userDebts.length > 0)"
+                class="collection-workspace animate-fade-in">
+                <div class="balance-strip">
+                    <div class="balance-caption">
+                        <i class="pi pi-wallet" aria-hidden="true"></i>
                         <div>
-                            <h4 class="text-sm font-black text-red-800 uppercase">Usuario con Deuda Acumulada</h4>
-                            <p class="text-xs text-red-600 font-medium">Este usuario tiene
-                                {{getPendingCount(selectedUser)}} meses pendientes por cobrar.</p>
+                            <strong>Saldos pendientes</strong>
+                            <span>{{getPendingCount(selectedUser)}} facturas · {{userDebts.length}} cuentas por cobrar</span>
                         </div>
                     </div>
-                    <div class="text-right">
-                        <span class="block text-[10px] font-bold text-red-400 uppercase">Total Consolidado</span>
-                        <span class="text-2xl font-black text-red-700">${{getTotalDebt(selectedUser) |
-                            number:'1.2-2'}}</span>
+                    <div class="balance-total">
+                        <span>Deuda total</span>
+                        <strong>${{getTotalDebt(selectedUser) | number:'1.2-2'}}</strong>
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
-
-                    <!-- Columna 1: Selector de Meses Pendientes -->
-                    <div class="lg:col-span-1 flex flex-col gap-4">
-                        <div class="bg-white p-4 rounded-2xl shadow-md border border-gray-100">
-                            <h2
-                                class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-4 flex items-center justify-between leading-none">
-                                <span>Meses Pendientes</span>
-                                <i class="pi pi-sort-alt text-[10px]"></i>
-                            </h2>
-                            <div class="flex flex-col gap-2 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
-                                <ng-container *ngFor="let inv of selectedUser?.invoices">
-                                    <div *ngIf="inv.status === 'pending' && inv.total_amount > 0" (click)="onCardClick(inv)"
-                                        class="p-3 rounded-xl border-2 cursor-pointer transition-all flex items-center gap-3 relative group overflow-hidden"
-                                        [ngClass]="{
-                                             'border-blue-500 bg-blue-50 ring-2 ring-blue-100': isSelected(inv),
-                                              'border-gray-100 bg-white hover:border-blue-200': !isSelected(inv)
-                                         }">
-
-                                        <!-- Checkbox (Integrated Left) -->
-                                        <div (click)="$event.stopPropagation()">
-                                            <p-checkbox [binary]="true" [ngModel]="isSelected(inv)"
-                                                (onChange)="toggleInvoiceSelection(inv)"
-                                                styleClass="custom-invoice-checkbox">
-                                            </p-checkbox>
-                                        </div>
-
-                                        <div class="flex-1 flex flex-col min-w-0">
-                                            <div class="flex justify-between items-center">
-                                                <span
-                                                    class="text-[11px] font-black text-slate-700 uppercase leading-none">{{formatMonth(inv.billing_month)}}</span>
-                                                <span
-                                                    class="text-xs font-black text-blue-600 leading-none">${{inv.total_amount
-                                                    | number:'1.2-2'}}</span>
-                                            </div>
-                                            <span
-                                                class="text-[9px] font-bold text-slate-400 font-mono mt-1 leading-none">#{{inv.invoice_id}}</span>
-                                        </div>
+                <div class="pending-grid" [class.pending-grid-single]="!userDebts.length || !getPendingCount(selectedUser)">
+                    <section class="pending-panel" *ngIf="getPendingCount(selectedUser) > 0" aria-labelledby="pending-invoices-heading">
+                        <header class="pending-heading">
+                            <h2 id="pending-invoices-heading"><i class="pi pi-file" aria-hidden="true"></i> Facturas pendientes</h2>
+                            <span class="item-count">{{getPendingCount(selectedUser)}}</span>
+                        </header>
+                        <div class="list-column-labels"><span>Mes facturado / factura</span><span>Importe</span></div>
+                        <div class="pending-list custom-scrollbar" tabindex="0" aria-label="Lista de facturas pendientes">
+                            <ng-container *ngFor="let inv of selectedUser?.invoices">
+                                <div *ngIf="inv.status === 'pending' && inv.total_amount > 0"
+                                    (click)="onCardClick(inv)" class="pending-row invoice-row" [class.row-selected]="isSelected(inv)">
+                                    <div (click)="$event.stopPropagation()" class="row-checkbox">
+                                        <p-checkbox [binary]="true" [ngModel]="isSelected(inv)"
+                                            [ariaLabel]="'Seleccionar factura ' + inv.invoice_id + ', ' + formatMonth(inv.billing_month)"
+                                            (onChange)="toggleInvoiceSelection(inv)" styleClass="custom-invoice-checkbox"></p-checkbox>
                                     </div>
-                                </ng-container>
-                            </div>
-                        </div>
-
-                        <!-- Info Adicional -->
-                        <div class="bg-blue-50/50 p-4 rounded-2xl border border-blue-100">
-                            <div class="flex items-center gap-2 mb-2">
-                                <i class="pi pi-info-circle text-blue-500 text-sm"></i>
-                                <span class="text-[10px] font-bold text-blue-700 uppercase">Nota de Cobro</span>
-                            </div>
-                            <p class="text-[10px] text-blue-600 leading-relaxed font-medium">
-                                Se recomienda cobrar los meses más antiguos primero para evitar cortes de servicio.
-                            </p>
-                        </div>
-
-                        <!-- Panel de Cuentas por Cobrar (Deudas) -->
-                        <div *ngIf="userDebts.length > 0" class="bg-white p-4 rounded-2xl shadow-md border border-gray-100 mt-2 border-l-4 border-l-amber-500">
-                            <h2 class="text-[10px] font-bold text-amber-600 uppercase tracking-widest mb-4 flex items-center justify-between leading-none">
-                                <span>Cuentas por Cobrar (Deudas)</span>
-                                <i class="pi pi-exclamation-circle text-[10px]"></i>
-                            </h2>
-                            <div class="flex flex-col gap-2 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
-                                <ng-container *ngFor="let debt of userDebts">
-                                    <div class="p-3 rounded-xl border-2 transition-all flex flex-col gap-2 relative group"
-                                        [ngClass]="{
-                                             'border-amber-500 bg-amber-50 ring-2 ring-amber-100': isDebtSelected(debt),
-                                              'border-gray-100 bg-white hover:border-amber-200': !isDebtSelected(debt)
-                                         }">
-
-                                        <div class="flex items-start gap-3 cursor-pointer" (click)="toggleDebtSelection(debt)">
-                                            <!-- Checkbox (Integrated Left) -->
-                                            <div (click)="$event.stopPropagation()">
-                                                <p-checkbox [binary]="true" [ngModel]="isDebtSelected(debt)"
-                                                    (onChange)="toggleDebtSelection(debt)" [disabled]="collectionBlocked || debtAvailable(debt) <= 0"
-                                                    styleClass="custom-invoice-checkbox">
-                                                </p-checkbox>
-                                            </div>
-
-                                            <div class="flex-1 flex flex-col min-w-0">
-                                                <div class="flex justify-between items-start">
-                                                    <span class="text-[10px] font-bold text-slate-700 leading-tight pr-2">{{debt.description}}</span>
-                                                    <small *ngIf="debtAvailable(debt) < (debt.remaining_amount || 0)" class="text-slate-500">Las cuotas facturadas se cobran en sus facturas.</small>
-                                                    <span class="text-xs font-black text-amber-600 leading-none">${{debtAvailable(debt) | number:'1.2-2'}}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <!-- Input de Abono (Solo si está seleccionado) -->
-                                        <div *ngIf="isDebtSelected(debt)" class="mt-1 pl-8 pr-1 animate-fade-in flex items-center justify-between gap-2 w-full">
-                                            <span class="text-[9px] font-bold text-slate-500 uppercase shrink-0">Abonar:</span>
-                                            <div class="relative flex-1">
-                                                <span class="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">$</span>
-                                                <input type="text" inputmode="numeric"
-                                                    [value]="getDebtPaymentAmountFormatted(debt)" 
-                                                    (input)="onDebtInput($event, debt)"
-                                                    (blur)="onDebtBlur($event, debt)"
-                                                    class="h-8 pl-5 pr-2 text-xs text-slate-700 bg-white border border-amber-300 focus:border-amber-500 rounded-lg text-right font-bold w-full outline-none focus:ring-1 focus:ring-amber-500">
-                                            </div>
-                                        </div>
-
+                                    <div class="row-description">
+                                        <strong>{{formatMonth(inv.billing_month)}}</strong>
+                                        <small>Factura #{{inv.invoice_id}}</small>
                                     </div>
-                                </ng-container>
+                                    <span class="row-amount">${{inv.remaining_amount??inv.total_amount | number:'1.2-2'}}</span>
+                                </div>
+                            </ng-container>
+                        </div>
+                    </section>
+
+                    <section class="pending-panel" *ngIf="userDebts.length > 0" aria-labelledby="pending-debts-heading">
+                        <header class="pending-heading">
+                            <h2 id="pending-debts-heading"><i class="pi pi-folder-open" aria-hidden="true"></i> Cuentas por cobrar</h2>
+                            <span class="item-count">{{userDebts.length}}</span>
+                        </header>
+                        <div class="list-column-labels"><span>Concepto / deuda</span><span>Disponible</span></div>
+                        <div class="pending-list custom-scrollbar" tabindex="0" aria-label="Lista de cuentas por cobrar">
+                            <div *ngFor="let debt of userDebts" class="debt-entry" [class.row-selected]="isDebtSelected(debt)">
+                                <div class="pending-row debt-row" (click)="toggleDebtSelection(debt)">
+                                    <div (click)="$event.stopPropagation()" class="row-checkbox">
+                                        <p-checkbox [binary]="true" [ngModel]="isDebtSelected(debt)"
+                                            [ariaLabel]="'Seleccionar deuda: ' + debt.description"
+                                            (onChange)="toggleDebtSelection(debt)" [disabled]="collectionBlocked || debtAvailable(debt) <= 0"
+                                            styleClass="custom-invoice-checkbox"></p-checkbox>
+                                    </div>
+                                    <div class="row-description">
+                                        <strong>{{debt.description}}</strong>
+                                        <small *ngIf="debtAvailable(debt) < (debt.remaining_amount || 0)">Las cuotas facturadas se cobran en sus facturas.</small>
+                                    </div>
+                                    <span class="row-amount">${{debtAvailable(debt) | number:'1.2-2'}}</span>
+                                </div>
+                                <div *ngIf="isDebtSelected(debt)" class="debt-payment">
+                                    <label [for]="'debt-payment-' + debt.agreement_id">Abono a esta deuda</label>
+                                    <div class="debt-payment-input">
+                                        <span aria-hidden="true">$</span>
+                                        <input [id]="'debt-payment-' + debt.agreement_id" type="text" inputmode="numeric"
+                                            [value]="getDebtPaymentAmountFormatted(debt)"
+                                            (input)="onDebtInput($event, debt)" (blur)="onDebtBlur($event, debt)">
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                    </div>
-
-                    <!-- Columna 2 & 3: Detalle de Factura -->
-                    <!-- Columna 2 & 3: Resumen Rápido Central -->
-                    <div class="lg:col-span-2">
-                        <p-card styleClass="border-none shadow-lg rounded-2xl overflow-hidden bg-white">
-                            <div class="flex flex-col items-center justify-center p-5 text-center gap-4">
-                                <!-- Icono e Info Principal -->
-                                <div
-                                    class="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 shadow-sm transition-transform hover:scale-110">
-                                    <i class="pi pi-wallet text-2xl" *ngIf="selectedInvoices.length > 1"></i>
-                                    <i class="pi pi-file-pdf text-2xl" *ngIf="selectedInvoices.length <= 1"></i>
-                                </div>
-
-                                <div class="space-y-1">
-                                    <p
-                                        class="text-[10px] font-bold text-blue-500 uppercase tracking-widest leading-none mb-1">
-                                        {{selectedInvoices.length > 1 ? 'Monto Total a Cobrar' : 'Periodo
-                                        Seleccionado'}}
-                                    </p>
-                                    <h3 class="text-3xl font-black text-slate-800 leading-tight">
-                                        {{selectedInvoices.length > 1 ? '$' + (totalSelectedAmount | number:'1.2-2') :
-                                        (selectedInvoices.length === 1 ? formatMonth(selectedInvoices[0].billing_month)
-                                        : 'Sin selección')}}
-                                    </h3>
-                                    <p class="text-[11px] text-slate-400 font-medium leading-none"
-                                        *ngIf="selectedInvoices.length > 0">
-                                        {{selectedInvoices.length > 1 ? selectedInvoices.length + ' meses seleccionados'
-                                        : 'Factura #' + selectedInvoices[0].invoice_id}}
-                                    </p>
-                                </div>
-
-                                <!-- Status Badge Compacto (Solo si hay 1 seleccionado) -->
-                                <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all"
-                                    *ngIf="selectedInvoices.length === 1"
-                                    [ngClass]="selectedInvoices[0].status === 'paid' ? 'bg-blue-50 border-blue-100 text-blue-700' : 'bg-blue-50 border-blue-100 text-blue-700'">
-                                    <i [class]="selectedInvoices[0].status === 'paid' ? 'pi pi-check-circle' : 'pi pi-clock'"
-                                        class="text-sm"></i>
-                                    <span class="text-[11px] font-black uppercase italic">{{selectedInvoices[0].status
-                                        === 'paid' ? 'PAGADA' : 'PENDIENTE'}}</span>
-                                </div>
-
-                                <!-- Botón Abrir Detalle -->
-                                <p-button (click)="onOpenInvoiceDetail()" *ngIf="selectedInvoices.length > 0"
-                                    [label]="selectedInvoices.length > 1 ? 'Ver Resumen de Selección' : 'Ver Detalles Completos'"
-                                    [icon]="'pi pi-search-plus'"
-                                    styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-1.5 !px-3 !text-xs !font-semibold shadow-sm rounded-lg transition-all duration-150 cursor-pointer">
-                                </p-button>
-
-                                <p class="text-[9px] text-slate-300 font-medium max-w-[180px] leading-tight"
-                                    *ngIf="selectedInvoices.length > 0">
-                                    {{selectedInvoices.length > 1 ? 'Se procesará el cobro de todos los meses marcados.'
-                                    : 'Haga clic para ver el desglose detallado.'}}
-                                </p>
-                            </div>
-                        </p-card>
-                    </div>
-
-                    <!-- Columna 4: Acción de Pago -->
-                    <div class="lg:col-span-1 flex flex-col gap-4">
-                        <p-card
-                            styleClass="border-none shadow-lg rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 text-white">
-                            <div class="text-center py-4">
-                                <p class="text-[10px] font-bold uppercase tracking-widest opacity-80 mb-1 leading-none">
-                                    Total a Recaudar
-                                </p>
-                                <h4 class="text-3xl font-black mb-6 leading-none">${{totalSelectedAmount |
-                                    number:'1.2-2'}}
-                                </h4>
-
-                                <p-button *ngIf="allSelectedPending" (click)="onCollectPayment()"
-                                    label="REVISAR Y COBRAR SELECCIÓN" [disabled]="collectionBlocked" [loading]="quoteLoading"
-                                    icon="pi pi-check-circle"
-                                    styleClass="w-full !bg-primary hover:!bg-primary/90 !text-white !border-none !py-2 !px-4 !text-xs !font-semibold shadow-sm rounded-lg transition-all duration-150 cursor-pointer">
-                                </p-button>
-
-                                <div *ngIf="allSelectedPaid" class="flex flex-col items-center gap-2 animate-bounce">
-                                    <i class="pi pi-verified text-4xl"></i>
-                                    <span class="font-bold">¡Mes Pagado!</span>
-                                </div>
-                            </div>
-                        </p-card>
-
-                        <!-- Botón Pago Total (Si hay deuda múltiple) -->
-                        <p-button *ngIf="selectedUser && (getPendingCount(selectedUser) > 1 || (getPendingCount(selectedUser) === 1 && userDebts.length > 0) || userDebts.length > 1)"
-                            (click)="onCollectAllPayments()" [disabled]="collectionBlocked"
-                            styleClass="w-full !bg-primary hover:!bg-primary/90 !text-white !border-none !py-2 !px-4 rounded-lg shadow-sm transition-all duration-150 cursor-pointer">
-                            <div class="flex flex-col items-center gap-1 group">
-                                <span
-                                    class="opacity-60 uppercase text-[8px] group-hover:opacity-100 transition-opacity leading-none">
-                                    Revisar Deuda Total
-                                </span>
-                                <span class="text-sm font-black leading-none">${{getTotalDebt(selectedUser) |
-                                    number:'1.2-2'}}</span>
-                            </div>
-                        </p-button>
-                    </div>
-
+                    </section>
                 </div>
+
+                <p class="collection-hint"><i class="pi pi-info-circle" aria-hidden="true"></i>
+                    Marque las casillas para incluir varias facturas o deudas. Se recomienda cobrar primero los meses más antiguos.
+                </p>
+
+                <section class="selection-summary" aria-label="Resumen de la selección">
+                    <div class="selection-details">
+                        <span class="summary-eyebrow">Selección para cobrar</span>
+                        <strong *ngIf="selectedInvoices.length || selectedDebts.length">
+                            {{selectedInvoices.length}} {{selectedInvoices.length === 1 ? 'factura' : 'facturas'}} · {{selectedDebts.length}} {{selectedDebts.length === 1 ? 'cuenta por cobrar' : 'cuentas por cobrar'}}
+                        </strong>
+                        <strong *ngIf="!selectedInvoices.length && !selectedDebts.length">Seleccione facturas o deudas</strong>
+                        <span class="selected-period" *ngIf="selectedInvoices.length === 1">
+                            {{formatMonth(selectedInvoices[0].billing_month)}} · Factura #{{selectedInvoices[0].invoice_id}}
+                            · {{selectedInvoices[0].status === 'paid' ? 'Pagada' : 'Pendiente'}}
+                        </span>
+                        <p-button (click)="onOpenInvoiceDetail()" *ngIf="selectedInvoices.length > 0"
+                            [label]="selectedInvoices.length > 1 ? 'Ver resumen de selección' : 'Ver detalle de factura'"
+                            icon="pi pi-search-plus" [text]="true"
+                            styleClass="!text-primary !bg-transparent !border-none !p-0 !text-xs !font-semibold"></p-button>
+                    </div>
+                    <div class="selection-checkout">
+                        <div class="selection-total"><span>Total a recaudar</span><strong>${{totalSelectedAmount | number:'1.2-2'}}</strong></div>
+                        <p-button *ngIf="allSelectedPending" (click)="onCollectPayment()"
+                            label="Revisar y cobrar selección" [disabled]="collectionBlocked" [loading]="quoteLoading"
+                            icon="pi pi-check-circle"
+                            styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-2 !px-4 !text-sm !font-semibold rounded-lg"></p-button>
+                        <span *ngIf="allSelectedPaid" class="paid-state"><i class="pi pi-check-circle"></i> ¡Mes pagado!</span>
+                    </div>
+                    <div class="all-debt-action" *ngIf="selectedUser && (getPendingCount(selectedUser) > 1 || userDebts.length > 0)">
+                        <span>¿Desea cancelar todo el saldo pendiente?</span>
+                        <p-button (click)="onCollectAllPayments()" [disabled]="collectionBlocked"
+                            [label]="'Revisar deuda total · $' + (getTotalDebt(selectedUser) | number:'1.2-2')"
+                            icon="pi pi-wallet" [outlined]="true"
+                            styleClass="!bg-white !text-primary !border-slate-300 hover:!bg-slate-50 !py-1.5 !px-3 !text-xs !font-semibold rounded-lg"></p-button>
+                    </div>
+                </section>
             </div>
-
-
             <!-- No hay facturas para este periodo (Usuario al día) -->
-            <div *ngIf="selectedUser && selectedInvoices.length === 0 && getPendingCount(selectedUser) === 0 && userDebts.length === 0"
+            <div *ngIf="selectedUser && !loadingUser && !userLoadError && selectedInvoices.length === 0 && getPendingCount(selectedUser) === 0 && userDebts.length === 0"
                 class="flex flex-col items-center justify-center text-center mt-20 opacity-40">
                 <div class="w-32 h-32 bg-blue-50 rounded-full flex items-center justify-center shadow-inner mb-6">
                     <i class="pi pi-verified text-5xl text-blue-600"></i>
                 </div>
                 <h3 class="text-xl font-bold text-gray-400 leading-tight">Usuario al día</h3>
-                <p class="text-gray-400 max-w-xs mt-2 text-sm italic font-medium">Este usuario se encuentra al día con
+                <p class="text-gray-400 max-w-[24rem] mt-2 text-sm italic font-medium">Este usuario se encuentra al día con
                     sus pagos y deudas.
                 </p>
             </div>
 
-            <!-- Usuario con deuda pero sin factura seleccionada -->
-            <div *ngIf="selectedUser && selectedInvoices.length === 0 && selectedDebts.length === 0 && (getPendingCount(selectedUser) > 0 || userDebts.length > 0)"
-                class="flex flex-col items-center justify-center text-center mt-20 opacity-40">
-                <i class="pi pi-calendar-times text-5xl text-gray-300 mb-4"></i>
-                <h3 class="text-xl font-bold text-gray-400 leading-tight">Seleccione un mes o deuda pendiente</h3>
-                <p class="text-gray-400 max-w-xs mt-2 text-sm font-medium">El usuario tiene saldos pendientes.
-                    Seleccione uno
-                    de la lista lateral.</p>
-            </div>
+
         </div>
     </div>
 </div>
@@ -366,7 +242,11 @@
     [draggable]="false" [resizable]="false" styleClass="invoice-detail-dialog custom-dialog rounded-3xl"
     [closable]="true">
 
-    <div *ngIf="selectedInvoiceForDetail" class="flex flex-col gap-3 pt-1">
+    <div *ngIf="loadingDetails" class="collection-load-state" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando detalle de facturas…</div>
+    <div *ngIf="detailsError" class="collection-load-state collection-load-error" role="alert">
+        <span>{{detailsError}}</span><p-button label="Reintentar" [text]="true" (click)="onOpenInvoiceDetail()"></p-button>
+    </div>
+    <div *ngIf="selectedInvoiceForDetail && !loadingDetails && !detailsError" class="flex flex-col gap-3 pt-1">
         <!-- Header del Modal Compacto -->
         <div class="flex justify-between items-center bg-slate-50 p-3 rounded-2xl border border-slate-100">
             <div class="flex items-center gap-3">
@@ -494,6 +374,7 @@
             </div>
         </div>
 
+        <p *ngIf="selectedAlreadyPaid>0" class="p-3 rounded-lg bg-blue-50 text-blue-800">Ya pagado con anticipo: <strong>{{selectedAlreadyPaid|currency:'USD'}}</strong>. El importe a cobrar corresponde únicamente al saldo pendiente.</p>
         <!-- Footer del Modal: Resumen Financiero -->
         <div class="mt-1 pt-4 border-t border-slate-100 flex justify-between items-end">
             <div class="flex gap-6">
@@ -514,8 +395,8 @@
             </div>
 
             <div class="flex flex-col items-end">
-                <span class="text-[9px] font-black text-blue-500 uppercase tracking-widest mb-1 leading-none">Total
-                    de Selección</span>
+                <span class="text-[9px] font-black text-blue-500 uppercase tracking-widest mb-1 leading-none">Saldo
+                    a cobrar</span>
                 <div class="flex items-baseline gap-0.5 text-slate-800">
                     <span class="text-lg font-bold opacity-30">$</span>
                     <span class="text-4xl font-black tracking-tighter leading-none">
@@ -554,105 +435,68 @@
     </ng-template>
 </p-dialog>
 
-<!-- Diálogo de Confirmación de Cobro (Versión Compacta & Moderna) -->
-<p-dialog [(visible)]="showPaymentDialog" [modal]="true" [header]="'Revisar y confirmar cobro'" [style]="{width: '600px', 'max-width': '95vw'}"
-    styleClass="confirm-payment-dialog bg-white rounded-[28px] overflow-hidden shadow-2xl border-none"
+<!-- Confirmación compacta: detalle desplazable y acciones siempre visibles. -->
+<p-dialog [(visible)]="showPaymentDialog" [modal]="true" header="Revisar y confirmar cobro"
+    [style]="{width: '480px', 'max-width': '95vw', 'max-height': '92dvh'}" styleClass="confirm-payment-dialog"
     [draggable]="false" [resizable]="false" [closable]="!paymentProcessing" [closeOnEscape]="!paymentProcessing">
-
-    <div class="flex flex-col gap-6 p-5">
-        <div *ngIf="quote" class="space-y-2">
+    <div class="payment-review">
+        <div *ngIf="quote" class="payment-customer">
             <strong>{{quote.customer}}</strong>
-            <p>{{quote.invoices.length}} facturas y {{quote.debts.length}} abonos. Se registrarán juntos en un solo cobro.</p>
-            <div class="max-h-52 overflow-y-auto border rounded-lg p-3 text-sm">
-                <div *ngFor="let invoice of quote.invoices" class="flex justify-between gap-3 py-1">
+            <p>{{quote.invoices.length}} {{quote.invoices.length === 1 ? 'factura' : 'facturas'}} · {{quote.debts.length}} {{quote.debts.length === 1 ? 'abono' : 'abonos'}} en un solo cobro.</p>
+            <div class="payment-items" tabindex="0" aria-label="Documentos incluidos en el cobro">
+                <div *ngFor="let invoice of quote.invoices">
                     <span>Factura #{{invoice.invoice_id}} · {{formatMonth(invoice.billing_month)}}</span>
                     <strong>${{invoice.total_amount | number:'1.2-2'}}</strong>
                 </div>
-                <div *ngFor="let debt of quote.debts" class="flex justify-between gap-3 py-1">
+                <div *ngFor="let debt of quote.debts">
                     <span>Convenio #{{debt.agreement_id}} · {{debt.description}}</span>
                     <strong>${{debt.amount | number:'1.2-2'}}</strong>
                 </div>
             </div>
         </div>
-
-        <!-- Tarjeta de Resumen Compacta -->
-        <div class="bg-blue-600 rounded-2xl p-5 text-white shadow-lg relative overflow-hidden group">
-            <div class="absolute -right-4 -top-4 w-20 h-20 bg-white/10 rounded-full blur-xl"></div>
-            <div class="flex justify-between items-center relative z-10">
-                <div class="flex flex-col">
-                    <span class="text-[9px] font-black uppercase tracking-widest text-blue-100">Total a Pagar</span>
-                    <div class="flex items-baseline gap-1">
-                        <span class="text-lg font-bold opacity-60">$</span>
-                        <span class="text-4xl font-black tracking-tight">{{totalToPay | number:'1.2-2'}}</span>
-                    </div>
-                </div>
-                <!-- Mini visual de progreso/estado can go here if needed -->
-                <div class="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center">
-                    <i class="pi pi-wallet text-xl"></i>
-                </div>
-            </div>
+        <div class="payment-total"><span>Total a pagar</span><strong>${{totalToPay | number:'1.2-2'}}</strong></div>
+        <div class="payment-field">
+            <label for="collection-method">Método de pago</label>
+            <p-select inputId="collection-method" [options]="paymentMethods" [(ngModel)]="paymentMethod" [disabled]="paymentProcessing" styleClass="w-full" appendTo="body"></p-select>
         </div>
-
-        <!-- Inputs Compactos -->
-        <div class="space-y-4">
-            <!-- Método de Pago -->
-            <div class="flex flex-col gap-2">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Método de Pago</label>
-                <p-select [options]="paymentMethods" [(ngModel)]="paymentMethod" [disabled]="paymentProcessing" styleClass="w-full" appendTo="body"></p-select>
+        <ng-container *ngIf="paymentMethod !== 'cash'">
+            <div class="payment-field">
+                <label for="collection-account">Cuenta bancaria destino</label>
+                <p-select inputId="collection-account" [options]="activeAccounts" [(ngModel)]="accountId" [disabled]="paymentProcessing" placeholder="Seleccione la cuenta" styleClass="w-full" appendTo="body"></p-select>
             </div>
-
-            <!-- Cuenta Bancaria (condicional) -->
-            <div *ngIf="paymentMethod !== 'cash'" class="mb-4">
-                <label class="block text-gray-700 text-sm font-bold mb-2">Cuenta Bancaria Destino</label>
-                <p-select [options]="activeAccounts" [(ngModel)]="accountId" [disabled]="paymentProcessing" placeholder="Seleccione la cuenta" styleClass="w-full" appendTo="body"></p-select>
-
-                <label class="block text-gray-700 text-sm font-bold mt-3 mb-2">No. de Comprobante / Referencia</label>
-                <input type="text" pInputText [(ngModel)]="referenceNumber" [disabled]="paymentProcessing" class="w-full" placeholder="Ej: 000123456" />
+            <div class="payment-field">
+                <label for="collection-reference">Comprobante / referencia</label>
+                <input id="collection-reference" type="text" pInputText [(ngModel)]="referenceNumber" [disabled]="paymentProcessing" placeholder="Ej: 000123456" />
             </div>
-
-            <!-- Efectivo Recibido (solo visible si es cash) -->
-            <div class="flex flex-col gap-2" *ngIf="paymentMethod === 'cash'">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Efectivo
-                    Recibido</label>
-                <div class="relative group">
-                    <input type="number" pInputText [(ngModel)]="amountReceived" (input)="calculateChange()"
-                        (keydown.enter)="onCashEnter($event)" [disabled]="paymentProcessing"
-                        placeholder="0.00" step="0.01"
-                        class="w-full py-4 px-6 bg-slate-50 border-2 border-slate-100 focus:bg-white focus:border-blue-500 rounded-2xl text-2xl font-black text-slate-800 transition-all outline-none text-center shadow-sm">
-                </div>
+        </ng-container>
+        <div *ngIf="paymentMethod === 'cash'" class="payment-cash-row">
+            <div class="payment-field">
+                <label for="collection-cash">Efectivo recibido ($)</label>
+                <input id="collection-cash" type="number" pInputText [value]="amountReceived ?? ''" (input)="onCashInput($event)"
+                    (keydown)="onCashKeydown($event)" (keydown.enter)="onCashEnter($event)" [disabled]="paymentProcessing"
+                    placeholder="0.00" min="0" step="0.01" inputmode="decimal" [attr.aria-invalid]="cashInputError ? 'true' : null"
+                    aria-describedby="collection-cash-help" />
             </div>
-
-            <!-- Vuelto Compacto (solo visible si es cash) -->
-            <div class="flex items-center justify-between p-4 bg-gray-50 rounded-2xl border border-gray-100" *ngIf="paymentMethod === 'cash'">
-                <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center">
-                        <i class="pi pi-undo text-xs"></i>
-                    </div>
-                    <span class="text-[11px] font-bold text-slate-500 uppercase">Su Vuelto</span>
-                </div>
-                <span class="text-2xl font-black text-blue-600 tracking-tight">${{changeAmount |
-                    number:'1.2-2'}}</span>
-            </div>
+            <div class="payment-change"><span>Su vuelto</span><strong>${{changeAmount | number:'1.2-2'}}</strong></div>
+            <small id="collection-cash-help" class="payment-cash-help" [class.payment-input-error]="cashInputError" aria-live="polite">{{cashInputError || 'Ingrese el efectivo recibido para confirmar.'}}</small>
         </div>
-
-        <!-- Acciones Compactas -->
-        <div class="flex flex-col gap-2 mt-1">
-            <p-button (click)="onConfirmPayment()" [loading]="paymentProcessing" [disabled]="paymentProcessing || (paymentMethod === 'cash' && (!amountReceived || amountReceived < totalToPay)) || (paymentMethod !== 'cash' && !accountId)"
-                label="Procesar Cobro" icon="pi pi-check"
-                styleClass="w-full !bg-primary hover:!bg-primary/90 !text-white !border-none !py-2.5 !text-xs !font-semibold rounded-lg shadow-sm transition-all duration-150 cursor-pointer disabled:opacity-30">
-            </p-button>
-            <p-button (click)="showPaymentDialog = false" label="Regresar" [disabled]="paymentProcessing" [text]="true"
-                styleClass="w-full p-button-text !text-slate-500 hover:!bg-slate-100 !py-1.5 !text-xs !font-semibold rounded-lg transition-all duration-150 cursor-pointer">
-            </p-button>
-        </div>
-
     </div>
+    <ng-template #footer>
+        <p-button (click)="showPaymentDialog = false" label="Regresar" [disabled]="paymentProcessing" [text]="true" styleClass="payment-back-button"></p-button>
+        <p-button (click)="onConfirmPayment()" [loading]="paymentProcessing"
+            [disabled]="paymentProcessing || (paymentMethod === 'cash' && !cashAmountValid) || (paymentMethod !== 'cash' && !accountId)"
+            label="Procesar cobro" icon="pi pi-check" styleClass="payment-confirm-button"></p-button>
+    </ng-template>
 </p-dialog>
 
 <p-dialog [(visible)]="showCollections" [modal]="true" header="Historial de cobros y recibos completos"
     [style]="{width:'850px','max-width':'95vw'}">
-    <p class="mb-3">{{selectedUser?.user_name}}. Cada PDF contiene todas las facturas y abonos de ese cobro.</p>
-    <div class="max-h-[65vh] overflow-auto">
+    <p class="mb-3">{{selectedUser?.user_name}}. Un solo PDF con todos los tickets del cobro, en formato de impresora térmica.</p>
+    <div *ngIf="loadingCollections" class="collection-load-state" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando recibos…</div>
+    <div *ngIf="collectionsError" class="collection-load-state collection-load-error" role="alert">
+        <span>{{collectionsError}}</span><p-button label="Reintentar" [text]="true" (click)="onOpenCollections()"></p-button>
+    </div>
+    <div *ngIf="!loadingCollections && !collectionsError" class="max-h-[65vh] overflow-auto">
         <table class="w-full text-sm text-left">
             <thead><tr><th>Cobro</th><th>Fecha</th><th>Documentos</th><th>Total</th><th>Estado</th><th>Recibo</th></tr></thead>
             <tbody>
@@ -661,7 +505,8 @@
                     <td>{{collection.invoice_count}} facturas / {{collection.debt_count}} abonos</td>
                     <td>${{collection.total_due | number:'1.2-2'}}</td>
                     <td>{{collection.status === 'posted' ? 'Registrado' : (collection.status === 'voided' ? 'Anulado' : 'Con anulaciones')}}</td>
-                    <td><p-button label="PDF completo" icon="pi pi-file-pdf" [text]="true" [disabled]="receiptLoading"
+                    <td><p-button label="Imprimir tickets" icon="pi pi-print" [text]="true" [disabled]="receiptLoading"
+                        styleClass="!text-slate-600 hover:!bg-slate-50 !text-xs"
                         (click)="onOpenCollectionReceipt(collection.collection_id)"></p-button></td>
                 </tr>
             </tbody>
@@ -669,5 +514,3 @@
         <p *ngIf="!collectionHistory.length" class="p-4">No hay cobros consolidados registrados para este usuario.</p>
     </div>
 </p-dialog>
-<app-pdf-preview [(visible)]="showReceipt" [url]="receiptUrl"
-    [title]="'Comprobante completo del cobro #' + lastCollectionId"></app-pdf-preview>

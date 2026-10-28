@@ -1,0 +1,58 @@
+<div class="advances-page">
+  <header class="page-heading"><div><h1><i class="pi pi-wallet"></i> Anticipos de socios</h1><p>Reciba dinero a cuenta y úselo para pagar facturas completas o conceptos específicos.</p></div><div class="global-balance"><span>Saldo a favor de todos los socios</span><strong>{{totalBalance|currency:'USD'}}</strong></div></header>
+  <div class="notice">Un anticipo conserva dinero a favor del socio. El consumo y las tarifas de cada mes determinan cuánto se utiliza; no equivale a un precio fijo anual.</div>
+  <div class="message error" *ngIf="error" role="alert">{{error}}</div>
+  <div class="message success" *ngIf="success" role="status">{{success}}</div>
+  <div class="message recovery" *ngIf="pending"><strong>Operación pendiente de verificar · {{labels[pending.kind]}}</strong><p>La conexión pudo interrumpirse. Verifique la misma operación antes de registrar otra.</p><button class="primary" (click)="retry()" [disabled]="busy">{{busy?'Verificando…':'Verificar / reintentar'}}</button></div>
+  <div class="workspace">
+    <aside class="panel members"><h2>Seleccionar socio</h2><label for="advance-search" class="sr-only">Buscar socio por nombre o cédula</label><input id="advance-search" [(ngModel)]="search" placeholder="Buscar nombre o cédula"><label class="balance-filter"><input type="checkbox" [(ngModel)]="onlyBalance"> Solo con saldo a favor</label><div class="member-list"><button *ngFor="let u of filtered" class="member" [class.active]="userId===u.user_id" (click)="choose(u.user_id)" [disabled]="busy||!!pending"><span><strong>{{u.name}}</strong><small>{{u.national_id}} · {{u.status?'Activo':'Retirado'}}</small></span><b>{{u.balance|currency:'USD'}}</b></button><p *ngIf="!filtered.length" class="empty">No hay socios para esta búsqueda.</p></div></aside>
+    <main>
+      <div *ngIf="loading" class="panel empty" role="status"><i class="pi pi-spin pi-spinner"></i> Cargando cuenta…</div>
+      <div *ngIf="!account&&!loading" class="panel empty"><i class="pi pi-user"></i><h2>Seleccione un socio</h2><p>Consulte su saldo, registre un anticipo o revise sus movimientos.</p></div>
+      <ng-container *ngIf="account as a">
+        <section class="panel account-summary"><div><h2>{{a.user.name}}</h2><p>{{a.user.national_id}} · {{a.user.status?'Socio activo':'Socio retirado'}}</p><a [routerLink]="['/layout/facturas']" [queryParams]="{userId:a.user.user_id}">Ver facturas y cobros <i class="pi pi-arrow-right"></i></a></div><div class="available"><span>Saldo disponible</span><strong>{{a.balance|currency:'USD'}}</strong></div></section>
+        <section class="panel operation"><nav class="operation-tabs" aria-label="Operación de anticipo"><button [class.active]="kind==='deposit'" (click)="changeKind('deposit')" [disabled]="blocked">Recibir anticipo</button><button [class.active]="kind==='application'" (click)="changeKind('application')" [disabled]="blocked">Aplicar a facturas</button><button [class.active]="kind==='refund'" (click)="changeKind('refund')" [disabled]="blocked">Devolver saldo</button></nav>
+          <div class="operation-body"><p class="help">{{kind==='deposit'?'Registre el importe exacto que quedará a favor del socio. La operación genera un recibo térmico.':kind==='application'?'Elija todo el saldo de una factura o solo sus multas y cargos. Se validarán las lecturas y el saldo disponible.':'Devuelva únicamente saldo no utilizado. El egreso se registra en la caja o banco seleccionado.'}}</p>
+            <p class="message recovery" *ngIf="kind==='deposit'&&!a.user.status">El socio está retirado. Puede aplicar o devolver el saldo existente.</p>
+            <fieldset [disabled]="blocked">
+              <div *ngIf="kind==='application'" class="invoices">
+                <div class="application-choice" role="group" aria-label="Qué desea pagar">
+                  <button type="button" [class.active]="applicationMode==='invoice'" (click)="changeApplicationMode('invoice')"><i class="pi pi-file"></i> Saldo de facturas</button>
+                  <button type="button" [class.active]="applicationMode==='concept'" (click)="changeApplicationMode('concept')"><i class="pi pi-list-check"></i> Solo multas o cargos</button>
+                </div>
+                <p class="help" *ngIf="applicationMode==='concept'">Marque únicamente lo que el socio desea pagar. El agua y los cargos no seleccionados seguirán pendientes.</p>
+                <div class="table-scroll"><table><thead><tr><th>Pagar</th><th>Mes / concepto</th><th class="numeric">Pendiente</th></tr></thead><tbody>
+                  <ng-container *ngFor="let i of a.invoices">
+                    <tr class="invoice-heading">
+                      <td><input *ngIf="applicationMode==='invoice'" type="checkbox" [checked]="selected.includes(i.invoice_id)" (change)="toggle(i.invoice_id)" [attr.aria-label]="'Seleccionar factura '+i.invoice_id"></td>
+                      <td><strong>{{i.billing_month||'Sin mes'}} · Factura #{{i.invoice_id}}</strong><small>Total original: {{i.total_amount|currency:'USD'}}</small></td>
+                      <td class="numeric">{{i.remaining_amount??i.total_amount|currency:'USD'}}</td>
+                    </tr>
+                    <ng-container *ngIf="applicationMode==='concept'">
+                      <tr *ngFor="let c of i.concepts" class="concept-row" [class.settled]="c.remaining_amount<=0">
+                        <td><input type="checkbox" [checked]="selectedConcepts.includes(c.invoice_concept_id)" [disabled]="c.remaining_amount<=0" (change)="toggleConcept(c.invoice_concept_id)" [attr.aria-label]="'Pagar '+c.description"></td>
+                        <td>{{c.description}}<small *ngIf="c.remaining_amount<=0">Pagado con anticipo</small></td>
+                        <td class="numeric">{{c.remaining_amount|currency:'USD'}}</td>
+                      </tr>
+                      <tr *ngIf="!i.concepts?.length"><td colspan="3" class="help">Sin multas ni cargos adicionales pendientes. Use «Saldo de facturas» para pagar el agua.</td></tr>
+                    </ng-container>
+                  </ng-container>
+                </tbody></table></div>
+                <p *ngIf="!a.invoices.length" class="empty">No hay facturas pendientes.</p>
+                <div class="selection-total"><span>{{applicationMode==='concept'?'Conceptos seleccionados: '+selectedConcepts.length:'Facturas seleccionadas: '+selected.length}}</span><strong>{{selectedTotal|currency:'USD'}}</strong></div>
+                <p *ngIf="selectedTotal>a.balance" class="error-text">Saldo insuficiente. Registre otro anticipo o reduzca la selección.</p>
+              </div>
+              <div class="fields" *ngIf="kind!=='application'"><label for="advance-amount">{{kind==='deposit'?'Importe a recibir':'Importe a devolver'}}<input id="advance-amount" type="number" min="0.01" max="99999999.99" step="0.01" [(ngModel)]="amount" placeholder="0.00"></label><label for="advance-method">Medio de pago<select id="advance-method" [(ngModel)]="method"><option value="cash">Efectivo</option><option value="transfer">Transferencia</option><option value="deposit">Depósito</option><option value="card">Tarjeta</option></select></label><label for="advance-bank" *ngIf="method!=='cash'">Cuenta bancaria<select id="advance-bank" [(ngModel)]="bankId"><option [ngValue]="null">Seleccione una cuenta</option><option *ngFor="let b of banks" [ngValue]="b.account_id">{{b.bank_name}} · {{b.account_number}}</option></select></label><label for="advance-reference" *ngIf="method!=='cash'">Referencia<input id="advance-reference" [(ngModel)]="reference" maxlength="100"></label></div>
+              <label for="advance-description" class="description">Detalle / motivo<input id="advance-description" [(ngModel)]="description" maxlength="255" [placeholder]="kind==='deposit'?'Ej.: Anticipo para consumos de 2027':kind==='application'?'Ej.: Aplicación de saldo a factura de enero':'Ej.: Devolución por retiro del socio'"></label>
+            </fieldset>
+            <div class="form-footer"><span>Revise el saldo antes de confirmar.</span><button class="primary" (click)="reviewOperation()" [disabled]="!canReview"><i class="pi pi-check-circle"></i> {{busy?'Revisando…':'Revisar operación'}}</button></div>
+          </div>
+        </section>
+        <section class="panel history"><div class="section-heading"><h2>Historial y comprobantes</h2><span>{{a.entries.length}} movimientos</span></div><div class="table-scroll"><table><thead><tr><th>Movimiento</th><th>Detalle</th><th class="numeric">Importe</th><th class="numeric">Saldo posterior</th><th>Acciones</th></tr></thead><tbody><tr *ngFor="let e of a.entries" [class.voided]="e.status==='voided'"><td><strong>#{{e.entry_id}} · {{labels[e.kind]}}</strong><small>{{e.occurred_at|date:'dd/MM/yyyy HH:mm'}} · {{e.operator}}</small><span *ngIf="e.status==='voided'" class="void-label">Anulado: {{e.void_reason}}</span></td><td class="detail">{{e.description}}</td><td class="numeric">{{e.kind==='deposit'?'+':'−'}}{{e.amount|currency:'USD'}}</td><td class="numeric">{{e.snapshot.balance_after|currency:'USD'}}</td><td><div class="row-actions"><button class="quiet" (click)="print(e.entry_id)" [disabled]="printBusy"><i class="pi pi-print"></i> Imprimir</button><button *ngIf="e.status==='posted'" class="quiet" (click)="cancel(e)" [disabled]="blocked">Anular</button></div></td></tr></tbody></table></div><p *ngIf="!a.entries.length" class="empty">Todavía no hay anticipos registrados para este socio.</p><p class="help history-note">Los saldos posteriores corresponden al momento de cada operación. El saldo disponible refleja también las anulaciones.</p></section>
+      </ng-container>
+    </main>
+  </div>
+</div>
+<p-dialog header="Confirmar operación" [(visible)]="reviewOpen" [modal]="true" [style]="{width:'32rem',maxWidth:'95vw'}" [closable]="!busy" [draggable]="false">
+  <div *ngIf="review as r" class="review"><h2>{{labels[reviewRequest.kind]}}</h2><p>{{r.user.name}}</p><p>{{reviewRequest.description}}</p><dl><div><dt>Saldo disponible</dt><dd>{{r.balance_before|currency:'USD'}}</dd></div><div><dt>Importe de la operación</dt><dd>{{r.total|currency:'USD'}}</dd></div><div class="result"><dt>Saldo después</dt><dd>{{r.balance_after|currency:'USD'}}</dd></div></dl><p *ngIf="reviewRequest.kind==='application'">Se aplicará el saldo a favor únicamente a la selección. No se recibe dinero nuevo.</p><div *ngIf="reviewRequest.kind==='application'" class="review-items"><div *ngFor="let i of r.items"><strong>Factura #{{i.invoice_id}} · {{i.month}}</strong><p *ngFor="let c of i.concepts">{{c.description}} · {{c.amount|currency:'USD'}}</p><p>Aplicar: <b>{{i.amount|currency:'USD'}}</b> · Queda pendiente: <b>{{i.remaining_after|currency:'USD'}}</b></p></div></div><p *ngIf="reviewRequest.kind!=='application'">{{reviewRequest.payment_method==='cash'?'Efectivo':r.bank?.bank_name+' · '+r.bank?.account_number}}</p><div class="form-footer"><button class="quiet" (click)="reviewOpen=false" [disabled]="busy">Volver</button><button class="primary" (click)="commit()" [disabled]="busy">Confirmar y emitir recibo</button></div></div>
+</p-dialog>

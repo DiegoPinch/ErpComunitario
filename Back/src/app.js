@@ -30,6 +30,7 @@ app.use('/api/additional-concepts', require('./routes/additionalConceptsRoutes')
 app.use('/api/expense-categories', require('./routes/expenseCategoryRoutes'));
 app.use('/api/invoice-concepts', require('./routes/invoiceConceptRoutes'));
 app.use('/api/payments', require('./routes/paymentsRoutes'));
+app.use('/api/advances', require('./routes/advancesRoutes'));
 app.use('/api/meetings', require('./routes/meetingsRoutes'));
 app.use('/api/attendance', require('./routes/attendanceRoutes'));
 app.use('/api/fine-configurations', require('./routes/fineConfigurationsRoutes'));

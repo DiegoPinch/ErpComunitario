@@ -257,8 +257,8 @@ const getComprehensivePdf = async (req, res, next) => {
                 const descLower = String(i.source_dest || '').toLowerCase();
                 const agreementDescLower = String(i.agreement_desc || '').toLowerCase();
                 
-                if (descLower.includes('ramal') || descLower.includes('conexion') || descLower.includes('conexión') ||
-                    agreementDescLower.includes('ramal') || agreementDescLower.includes('conexion') || agreementDescLower.includes('conexión')) {
+                if (type!=='Anticipo de socio' && (descLower.includes('ramal') || descLower.includes('conexion') || descLower.includes('conexión') ||
+                    agreementDescLower.includes('ramal') || agreementDescLower.includes('conexion') || agreementDescLower.includes('conexión'))) {
                     keyToNormalize = 'Venta de Ramal';
                 }
                 const normKey = normalizeIncomeKey(keyToNormalize);
@@ -693,13 +693,13 @@ const getComprehensivePdf = async (req, res, next) => {
             const destination = row.accountId
                 ? `${row.bankName || 'Banco'}\n${account?.account_number || `Cuenta #${row.accountId}`}`
                 : 'Caja (efectivo)';
-            const type = row.column === 'agreements' ? 'Convenio / deuda' : 'Extraordinario';
-            const identifier = `${row.column === 'agreements' ? 'DP' : 'IE'}-${row.movementId ?? '?'}`;
+            const type = row.column === 'agreements' ? 'Convenio / deuda' : row.column==='advances'?'Anticipo de socio':'Extraordinario';
+            const identifier = `${row.column === 'agreements' ? 'DP' : row.column==='advances'?'ANT/IE':'IE'}-${row.movementId ?? '?'}`;
             const concept = [row.concept, row.payer ? `Socio: ${row.payer}` : '',
                 row.reference ? `Ref.: ${row.reference}` : ''].filter(Boolean).join('\n');
             return {date:formatDate(row.date).slice(0,10),type:`${type}\n${identifier}`,concept,destination,total:row.total};
         });
-        drawMonthlyAnnex('ANEXO 1B - DETALLE DE CONVENIOS Y EXTRAORDINARIOS',[
+        drawMonthlyAnnex('ANEXO 1B - CONVENIOS, EXTRAORDINARIOS Y ANTICIPOS',[
             {key:'date',label:'FECHA COBRO',width:75},
             {key:'type',label:'TIPO / REGISTRO',width:90},
             {key:'concept',label:'CONCEPTO / SOCIO / REFERENCIA',width:205},
@@ -709,9 +709,10 @@ const getComprehensivePdf = async (req, res, next) => {
             note:`Un registro por cobro recibido durante el período. La fecha corresponde al cobro, no al mes facturado. DP identifica un pago de convenio/deuda e IE un ingreso extraordinario. Conciliación: facturas (1A) ${formatCurrency(incomeAnnexes.totals.invoices)} + este detalle ${formatCurrency(incomeAnnexes.otherTotal)} = ingresos globales ${formatCurrency(balances.global.incomes)}.`,
             subtotals:[
                 {label:'SUBTOTAL CONVENIOS / DEUDA',amount:incomeAnnexes.totals.agreements},
-                {label:'SUBTOTAL EXTRAORDINARIOS',amount:incomeAnnexes.totals.extraordinary}
+                {label:'SUBTOTAL EXTRAORDINARIOS',amount:incomeAnnexes.totals.extraordinary},
+                {label:'SUBTOTAL ANTICIPOS RECIBIDOS',amount:incomeAnnexes.totals.advances}
             ],
-            totalLabel:'TOTAL CONVENIOS Y EXTRAORDINARIOS'
+            totalLabel:'TOTAL OTROS MOVIMIENTOS RECIBIDOS'
         });
         drawMonthlyAnnex('ANEXO 2 - EGRESOS POR MES Y CATEGORÍA',[
             {key:'date',label:'FECHA',width:105},
@@ -744,6 +745,14 @@ const getComprehensivePdf = async (req, res, next) => {
         ],receivableSummary,'total');
 
         // Footer numerado
+        drawMonthlyAnnex('ANEXO 5 - ANTICIPOS DISPONIBLES AL CORTE',[
+            {key:'user_name',label:'SOCIO',width:405},
+            {key:'balance',label:'SALDO A FAVOR',width:130,align:'right',money:true}
+        ],data.advanceBalances || [],'balance',{
+            note:'Dinero recibido y aún no aplicado ni devuelto. Es saldo a favor del socio, no una factura futura ni ingreso ganado por consumo. Aplicar un anticipo no vuelve a ingresar dinero a caja.',
+            totalLabel:'TOTAL SALDOS A FAVOR'
+        });
+
         const pageCount = doc.bufferedPageRange().count;
         for (let i = 0; i < pageCount; i++) {
             doc.switchToPage(i);

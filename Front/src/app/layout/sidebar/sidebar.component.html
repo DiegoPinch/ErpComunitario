@@ -1,57 +1,80 @@
-<aside class="h-full flex flex-col w-full select-none">
-  <div class="flex-1 overflow-y-auto py-4 no-scrollbar">
-    <ul class="space-y-1 px-3">
-      @for (item of items; track item.label) {
-        <li>
-          @if (item.items) {
-            <!-- Submenu Parent Item -->
-            <div>
-              <button (click)="toggleSubmenu(item)"
-                class="w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium rounded-lg text-header-text-muted hover:bg-white/10 hover:text-header-text transition-all duration-150 focus:outline-none cursor-pointer">
-                <div class="flex items-center">
-                  <i [class]="item.icon + ' w-5 mr-3 text-[17px] flex items-center justify-center'"></i>
-                  <span>{{ item.label }}</span>
-                </div>
-                <i class="pi pi-chevron-down text-[10px] text-header-text-muted transition-transform duration-200"
-                  [class.rotate-180]="isExpanded(item)"></i>
+<aside aria-label="Menú principal">
+  <div class="menu-search">
+    <label for="menu-search-input">Buscar una opción</label>
+    <div class="search-field">
+      <i class="pi pi-search" aria-hidden="true"></i>
+      <input #searchInput id="menu-search-input" type="search" autocomplete="off"
+        placeholder="Cobrar, lecturas, socios…" [value]="searchTerm"
+        (input)="searchTerm = searchInput.value" (keydown.escape)="searchTerm = ''"
+        aria-controls="menu-options" />
+      @if (searchTerm) {
+        <button type="button" aria-label="Limpiar búsqueda" (click)="searchTerm = ''; searchInput.focus()">
+          <i class="pi pi-times" aria-hidden="true"></i>
+        </button>
+      }
+    </div>
+  </div>
+
+  <nav id="menu-options" aria-label="Secciones del sistema">
+    @if (searching) {
+      <p class="search-count" role="status">{{ searchResults.length }} {{ searchResults.length === 1 ? 'opción encontrada' : 'opciones encontradas' }}</p>
+      <ul>
+        @for (result of searchResults; track result.item.routerLink[0]) {
+          <li>
+            <a [routerLink]="result.item.routerLink" (click)="openSearchResult()" class="menu-link search-result"
+              [class.active]="isActive(result.item)" [attr.aria-current]="isActive(result.item) ? 'page' : null">
+              <i [class]="result.item.icon" aria-hidden="true"></i>
+              <span>{{ result.item.label }}
+                @if (result.section) { <small>{{ result.section }}</small> }
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+      @if (!searchResults.length) {
+        <p class="search-empty">No hay opciones disponibles con ese nombre. Prueba con otra palabra.</p>
+      }
+      <button type="button" class="back-to-menu" (click)="searchTerm = ''; searchInput.focus()">Ver todo el menú</button>
+    } @else {
+      <ul>
+        @for (item of items; track item.id) {
+          <li>
+            @if (item.items) {
+              <button type="button" (click)="toggleSubmenu(item)" class="menu-link menu-parent"
+                [class.active-section]="isActive(item)" [attr.aria-expanded]="isExpanded(item)"
+                [attr.aria-controls]="'submenu-' + item.id">
+                <i [class]="item.icon" aria-hidden="true"></i>
+                <span>{{ item.label }}</span>
+                <i class="pi pi-chevron-down chevron" [class.expanded]="isExpanded(item)" aria-hidden="true"></i>
               </button>
-              
-              <!-- Submenu Child Items -->
-              @if (isExpanded(item)) {
-                <ul class="mt-1 space-y-1 pl-4">
-                  @for (subItem of item.items; track subItem.label) {
-                    <li>
-                      <a [routerLink]="subItem.routerLink" routerLinkActive="bg-white/10 text-header-text font-semibold"
-                        [routerLinkActiveOptions]="{ exact: true }"
-                        class="flex items-center px-4 py-2 text-xs rounded-lg text-header-text-muted hover:bg-white/5 hover:text-header-text transition-all duration-150 cursor-pointer">
-                        <i [class]="subItem.icon + ' w-4 mr-2 opacity-70 flex items-center justify-center'"></i>
-                        <span>{{ subItem.label }}</span>
-                      </a>
-                    </li>
-                  }
-                </ul>
-              }
-            </div>
-          } @else {
-            <!-- Single Link Item (e.g. Dashboard) -->
-            @if (item.routerLink) {
-              <a [routerLink]="item.routerLink" routerLinkActive="bg-white/10 text-header-text font-semibold"
-                [routerLinkActiveOptions]="{ exact: true }"
-                class="flex items-center px-4 py-2.5 text-sm font-medium rounded-lg text-header-text-muted hover:bg-white/10 hover:text-header-text transition-all duration-150 cursor-pointer">
-                <i [class]="item.icon + ' w-5 mr-3 text-[17px] flex items-center justify-center'"></i>
+              <ul [id]="'submenu-' + item.id" class="submenu" [hidden]="!isExpanded(item)">
+                @for (subItem of item.items; track subItem.routerLink[0]) {
+                  <li>
+                    <a [routerLink]="subItem.routerLink" class="menu-link"
+                      [class.active]="isActive(subItem)" [attr.aria-current]="isActive(subItem) ? 'page' : null">
+                      <i [class]="subItem.icon" aria-hidden="true"></i>
+                      <span>{{ subItem.label }}</span>
+                    </a>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <a [routerLink]="item.routerLink" class="menu-link" [class.active]="isActive(item)"
+                [attr.aria-current]="isActive(item) ? 'page' : null">
+                <i [class]="item.icon" aria-hidden="true"></i>
                 <span>{{ item.label }}</span>
               </a>
-            } @else {
-              <!-- Action Button Item (e.g. Cerrar Sesión) -->
-              <button (click)="item.command ? item.command({ originalEvent: $event, item: item }) : null"
-                class="w-full flex items-center px-4 py-2.5 text-sm font-medium rounded-lg text-red-400 hover:bg-red-500/10 transition-all duration-150 focus:outline-none cursor-pointer">
-                <i [class]="item.icon + ' w-5 mr-3 text-[17px] text-red-400 flex items-center justify-center'"></i>
-                <span>{{ item.label }}</span>
-              </button>
             }
-          }
-        </li>
-      }
-    </ul>
+          </li>
+        }
+      </ul>
+    }
+  </nav>
+
+  <div class="session-actions">
+    <button type="button" (click)="logout()" class="menu-link logout">
+      <i class="pi pi-sign-out" aria-hidden="true"></i>
+      <span>Cerrar sesión</span>
+    </button>
   </div>
 </aside>

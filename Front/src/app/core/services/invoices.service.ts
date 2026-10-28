@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { switchMap } from 'rxjs/operators';
+import { printPdfBlob } from './pdf-print';
 import { environment } from '../../../environments/environment';
 import { UserPendingSummary, Invoice } from '../models/invoice.model';
 import { CollectionRequest, CollectionQuote } from '../models/collection.model';
@@ -72,6 +73,13 @@ export class InvoicesService {
         return this.http.get(`${this.paymentsUrl}/collections/${collectionId}/receipt`,{responseType:'blob'});
     }
 
+    printCollectionReceipt(collectionId:number):Observable<void> {
+        return this.getCollectionReceipt(collectionId).pipe(switchMap(printPdfBlob));
+    }
+    printAdvanceReceipt(entryId:number):Observable<void> {
+        return this.http.get(`${environment.apiUrl}/advances/${entryId}/receipt`,{responseType:'blob'}).pipe(switchMap(printPdfBlob));
+    }
+
     /**
      * Retorna la URL para descargar el recibo en PDF
      */
@@ -86,27 +94,7 @@ export class InvoicesService {
     printReceipt(invoiceIds: number[]): Observable<void> {
         const url = this.getReceiptUrl(invoiceIds);
         return this.http.get(url, { responseType: 'blob' }).pipe(
-            map(blob => {
-                const blobUrl = URL.createObjectURL(blob);
-                const iframe = document.createElement('iframe');
-                iframe.style.position = 'fixed';
-                iframe.style.top = '-9999px';
-                iframe.style.left = '-9999px';
-                iframe.style.width = '0';
-                iframe.style.height = '0';
-                iframe.src = blobUrl;
-                document.body.appendChild(iframe);
-                iframe.onload = () => {
-                    iframe.contentWindow?.print();
-                    // Limpiar recursos después de 2 minutos
-                    setTimeout(() => {
-                        if (document.body.contains(iframe)) {
-                            document.body.removeChild(iframe);
-                        }
-                        URL.revokeObjectURL(blobUrl);
-                    }, 120000);
-                };
-            })
+            switchMap(printPdfBlob)
         );
     }
 

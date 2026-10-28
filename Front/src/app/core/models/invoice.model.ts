@@ -7,6 +7,9 @@ export interface UserPendingSummary {
 }
 
 export interface Invoice {
+    remaining_amount?: number;
+    cash_payment_id?: number | null;
+    advance_entry_id?: number | null;
     invoice_id: number;
     user_id: number;
     billing_month: string;

@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "include": ["src/**/*.d.ts", "src/app/features/directiva/reuniones/lista-reuniones.spec.ts", "src/app/features/directiva/reuniones/tomar-asistencia.spec.ts", "src/app/core/services/attendance-pending.service.spec.ts"]
+}

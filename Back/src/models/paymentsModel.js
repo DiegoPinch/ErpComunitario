@@ -1,8 +1,10 @@
+const credit=require('../utils/invoiceCredit');
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { readSchema } = require('../utils/databaseSchema');
 const { money, validatePaymentMethod, calculateTender, assertUniqueIds } = require('../utils/accountingRules');
 const { assertAccountingDateOpen, lockFinancialLedger } = require('../utils/periodLock');
+const {assertCollectionReadings} = require('../utils/collectionReadings');
 
 const httpError = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -101,6 +103,8 @@ const collectCombinedPayment = async ({
       if (invoiceRows.length !== invoices.length) throw httpError('Una o más facturas no existen');
       if (invoiceRows.some(row => row.status !== 'pending')) throw httpError('Todas las facturas deben estar pendientes');
       if (invoiceRows.some(row => money(row.total_amount) <= 0)) throw httpError('No se pueden cobrar facturas con valor cero o negativo');
+      await assertCollectionReadings(connection,invoices);
+      for(const row of invoiceRows){row.remaining_amount=await credit.invoiceBalance(connection,row);if(row.remaining_amount<=0)throw httpError('La factura ya no tiene saldo pendiente',409);}
     }
 
     let agreementRows = [];
@@ -108,7 +112,7 @@ const collectCombinedPayment = async ({
       [agreementRows] = await connection.query(
         `SELECT pa.agreement_id, pa.user_id, pa.remaining_amount, pa.status,
            pa.remaining_amount - COALESCE((
-             SELECT SUM(COALESCE(ic.amount_snapshot, ac.amount))
+             SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()}))
              FROM invoice_concept ic
              JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
              JOIN invoices i ON i.invoice_id=ic.invoice_id
@@ -128,9 +132,9 @@ const collectCombinedPayment = async ({
     let invoicedInstallments = [];
     if (invoices.length) {
       [invoicedInstallments] = await connection.query(
-        `SELECT ic.agreement_id, SUM(COALESCE(ic.amount_snapshot, ac.amount)) AS amount
+        `SELECT ic.agreement_id, SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})) AS amount
          FROM invoice_concept ic JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
-         WHERE ic.invoice_id IN (?) AND ic.agreement_id IS NOT NULL GROUP BY ic.agreement_id`, [invoices]
+         WHERE ic.invoice_id IN (?) AND ic.agreement_id IS NOT NULL GROUP BY ic.agreement_id HAVING amount>0`, [invoices]
       );
       for (const installment of invoicedInstallments) {
         const [locked] = await connection.query(
@@ -150,7 +154,7 @@ const collectCombinedPayment = async ({
       }
     }
 
-    const invoiceTotal = invoiceRows.reduce((sum, row) => sum + money(row.total_amount), 0);
+    const invoiceTotal = invoiceRows.reduce((sum, row) => sum + money(row.remaining_amount), 0);
     const debtTotal = normalizedDebtPayments.reduce((sum, item) => sum + item.amount, 0);
     if (expectedTotal !== undefined && money(expectedTotal) !== money(invoiceTotal + debtTotal)) {
       throw httpError('El total cambió desde la confirmación. Actualice la selección antes de cobrar',409);
@@ -171,7 +175,7 @@ const collectCombinedPayment = async ({
     const collectionId = collectionResult.insertId;
 
     for (const invoice of invoiceRows) {
-      const invoiceAmount = money(invoice.total_amount);
+      const invoiceAmount = money(invoice.remaining_amount);
       await connection.query(
         `INSERT INTO payments
          (collection_id, invoice_id, system_user_id, payment_date, invoice_amount, amount_paid,
@@ -291,11 +295,11 @@ const voidPayment = async (invoiceId, systemUserId, reason) => {
     );
 
     const [installments] = await connection.query(
-      `SELECT ic.agreement_id, SUM(COALESCE(ic.amount_snapshot, ac.amount)) AS amount
+      `SELECT ic.agreement_id, SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})) AS amount
        FROM invoice_concept ic
        JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
        WHERE ic.invoice_id=? AND ic.agreement_id IS NOT NULL
-       GROUP BY ic.agreement_id`,
+       GROUP BY ic.agreement_id HAVING amount>0`,
       [Number(invoiceId)]
     );
     for (const installment of installments) {

@@ -23,7 +23,7 @@ const getUser = async (req, res, next) => {
 const createUser = async (req, res, next) => {
   try {
     const userData = req.body;
-    const id = await usersModel.createUser(userData);
+    const id = await usersModel.createUser(userData,req.user.id);
     res.status(201).json({ user_id: id });
   } catch (err) {
     next(err);

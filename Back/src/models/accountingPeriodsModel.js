@@ -119,7 +119,14 @@ const generateAccountingPeriod = async (periodData) => {
         const totalExpenses = money(expenseRows[0].total);
         const systemBalance = money(previousBalance + totalIncomes - totalExpenses);
         const difference = money(physicalBalance - systemBalance);
+        const [advanceBalances]=await connection.query(`SELECT a.user_id,CONCAT_WS(' ',u.last_name,u.first_name) user_name,
+          SUM(CASE WHEN a.kind='deposit' THEN a.amount ELSE -a.amount END) balance
+          FROM member_advances a JOIN users u ON u.user_id=a.user_id
+          WHERE a.status='posted' AND a.occurred_at<=? GROUP BY a.user_id HAVING balance<>0`,[endDateTime]);
+        if(advanceBalances.some(a=>Number(a.balance)<0)) throw invalid('Revise los saldos negativos de anticipos antes de cerrar',409);
         const snapshot = {
+            advance_balances:advanceBalances,
+            unapplied_advances:money(advanceBalances.reduce((s,a)=>s+Number(a.balance),0)),
             version: 2, start_date, end_date, previous_balance: previousBalance,
             regular_incomes: regularIncomes, debt_incomes: debtIncomes, other_incomes: otherIncomes,
             total_incomes: totalIncomes, total_expenses: totalExpenses,

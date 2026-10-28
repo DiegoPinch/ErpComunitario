@@ -7,12 +7,12 @@
     </div>
 
     <app-custom-table [data]="(meetings$ | async) || []" [columns]="cols" tableTitle="Listado de Reuniones" [showIndex]="true"
-        [globalFilterFields]="['reason', 'meeting_type']" [actions]="actions">
+        [globalFilterFields]="['reason', 'meeting_type', 'month_display']" [actions]="actions">
     </app-custom-table>
 
     <!-- Modal de Reunión -->
     <p-dialog [(visible)]="meetingDialog" header="Reunión / Minga" [modal]="true" [style]="{ width: '900px', maxWidth: '96vw' }"
-        [breakpoints]="{ '960px': '75vw', '640px': '90vw' }" [draggable]="false" [resizable]="false">
+        [breakpoints]="{ '960px': '75vw', '640px': '90vw' }" [draggable]="false" [resizable]="false" [closable]="!saving" [closeOnEscape]="!saving">
 
         <form [formGroup]="meetingForm" (ngSubmit)="saveMeeting()" class="flex flex-col gap-3 text-sm">
 
@@ -35,6 +35,7 @@
                 <div class="flex flex-col gap-2">
                     <label class="font-semibold text-gray-700">Mes para cobrar multas *</label>
                     <p-select formControlName="application_month" [options]="billingMonths" optionLabel="label" optionValue="value" optionDisabled="disabled" [loading]="monthsLoading" placeholder="Seleccione un mes habilitado" appendTo="body" styleClass="w-full"></p-select>
+                    <small class="text-slate-500">Este es el mes de la factura que incluirá la multa; puede ser distinto de la fecha de la sesión.</small>
                 </div>
 
                 <!-- Tipo de Reunión -->
@@ -57,13 +58,23 @@
                 </div>
             </div>
 
+            <div class="flex flex-col gap-1">
+                <label for="meeting-late-amount" class="font-semibold text-gray-700">Multa por atraso de esta sesión ($)</label>
+                <p-inputNumber inputId="meeting-late-amount" formControlName="late_fine_amount" [min]="0" [max]="99999999.99"
+                    [minFractionDigits]="2" [maxFractionDigits]="2"></p-inputNumber>
+                <small class="text-slate-500">Se toma de la tarifa elegida. Puede ajustarla antes de registrar asistencia; después se conserva para esta sesión.</small>
+            </div>
             <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600">
-                <span *ngIf="financialLocked">Mes bloqueado: ya hay asistencia. No se puede cambiar fecha, mes ni tarifa.</span>
+                <span *ngIf="financialLocked">Ya hay asistencia o multas. Para cambiar el mes utilice «Corregir mes»: se revisarán las facturas antes de trasladar las multas. La fecha y tarifa conservan su historial.</span>
                 <span *ngIf="!financialLocked">Mes de cobro independiente del evento: actual o anterior sin cobros, y sin cierre contable.</span>
                 <details *ngIf="hasBlockedMonths" class="mt-1">
                     <summary class="cursor-pointer text-amber-700 font-semibold">Ver meses no disponibles</summary>
                     <ng-container *ngFor="let month of billingMonths"><p class="m-0 mt-1" *ngIf="month.reason">{{ month.label }}: {{ month.reason }}</p></ng-container>
                 </details>
+            </div>
+            <div *ngIf="editingMeeting as original">
+                <p-button label="Corregir mes de las multas" icon="pi pi-calendar" [text]="true" [disabled]="saving"
+                    (click)="openMonthCorrection(original)" styleClass="!text-slate-600 !text-xs"></p-button>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div class="flex flex-col gap-1 md:col-span-2">
@@ -80,10 +91,52 @@
             <!-- Botones -->
             <div class="flex justify-end gap-2 pt-3 border-t border-gray-100">
                 <p-button label="Cancelar" icon="pi pi-times" [text]="true" severity="secondary"
-                    (click)="meetingDialog = false"></p-button>
-                <p-button label="Guardar" icon="pi pi-check" type="submit" [disabled]="meetingForm.invalid"
+                    (click)="meetingDialog = false" [disabled]="saving"></p-button>
+                <p-button label="Guardar" icon="pi pi-check" type="submit" [loading]="saving" [disabled]="saving || meetingForm.invalid || monthsLoading"
                     styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-1.5 !px-3 !text-xs !font-semibold shadow-sm rounded-lg transition-all duration-150 cursor-pointer"></p-button>
             </div>
         </form>
     </p-dialog>
 </div>
+
+<p-dialog [(visible)]="correctionDialog" header="Corregir mes de las multas" [modal]="true"
+    [style]="{width:'560px',maxWidth:'95vw'}" [closable]="!correctionBusy" [closeOnEscape]="!correctionBusy">
+    <div class="flex flex-col gap-4 text-sm">
+        <div>
+            <strong>{{correctionMeeting?.reason}}</strong>
+            <p>Mes registrado: <strong>{{formatMonth(correctionMeeting?.application_month || '')}}</strong></p>
+            <p class="text-slate-600">Se conserva la asistencia. Las multas pendientes se trasladan juntas al mes elegido, sin duplicarlas. Los cobros y períodos cerrados requieren resolver su bloqueo antes de continuar.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1">Año
+                <p-inputnumber [(ngModel)]="correctionYear" [useGrouping]="false" [min]="2000" [max]="2100"
+                    [showButtons]="true" [disabled]="correctionBusy" (ngModelChange)="loadCorrectionMonths()" styleClass="w-full"></p-inputnumber>
+            </label>
+            <label class="flex flex-col gap-1">Mes correcto
+                <p-select [(ngModel)]="correctionMonth" [options]="correctionMonths" optionLabel="label" optionValue="value"
+                    optionDisabled="disabled" [loading]="correctionMonthsLoading" [disabled]="correctionBusy || correctionMonthsLoading"
+                    placeholder="Seleccione el mes" appendTo="body" (ngModelChange)="resetCorrectionReview()" styleClass="w-full"></p-select>
+            </label>
+        </div>
+        <label class="flex flex-col gap-1">Motivo de la corrección
+            <textarea [(ngModel)]="correctionReason" [disabled]="correctionBusy" (ngModelChange)="resetCorrectionReview()"
+                rows="2" maxlength="255" placeholder="Ej.: seleccioné octubre por error; corresponde septiembre."
+                class="w-full border border-slate-300 rounded p-2"></textarea>
+        </label>
+        <p *ngIf="correctionError" role="alert" class="text-red-700 bg-red-50 p-3 rounded">{{correctionError}}</p>
+        <div *ngIf="correctionSummary as summary" class="border border-slate-200 bg-slate-50 p-3 rounded">
+            <strong>{{formatMonth(summary.from_month)}} → {{formatMonth(summary.to_month)}}</strong>
+            <p>{{summary.fines}} multas · Total a trasladar: <strong>${{summary.amount | number:'1.2-2'}}</strong></p>
+            <p *ngIf="summary.new_invoices">Se crearán {{summary.new_invoices}} facturas pendientes en el destino.</p>
+            <p>El cambio se aplicará completo y quedará registrado con su motivo.</p>
+        </div>
+        <div class="flex justify-end gap-2">
+            <p-button label="Cancelar" [text]="true" severity="secondary" [disabled]="correctionBusy" (click)="correctionDialog=false"></p-button>
+            <p-button *ngIf="!correctionSummary" label="Revisar cambio" icon="pi pi-search" [loading]="correctionBusy"
+                [disabled]="correctionBusy || correctionMonthsLoading || !correctionMonth || correctionReason.trim().length < 5"
+                (click)="reviewMonthCorrection()" styleClass="!bg-primary !border-none !text-white !text-xs"></p-button>
+            <p-button *ngIf="correctionSummary" label="Confirmar corrección" icon="pi pi-check" [loading]="correctionBusy"
+                [disabled]="correctionBusy" (click)="applyMonthCorrection()" styleClass="!bg-primary !border-none !text-white !text-xs"></p-button>
+        </div>
+    </div>
+</p-dialog>

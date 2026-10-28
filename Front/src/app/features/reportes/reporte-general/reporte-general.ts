@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Listbox } from 'primeng/listbox';
@@ -43,6 +43,7 @@ interface ReportType {
 })
 export class ReporteGeneral implements OnInit {
   private reportsService = inject(ReportsService);
+  private cdr = inject(ChangeDetectorRef);
   private messageService = inject(MessageService);
   private route = inject(ActivatedRoute);
 
@@ -56,18 +57,49 @@ export class ReporteGeneral implements OnInit {
   collectionDays: any[] = [];
   loadingCollectionDays = false;
   selectedCollectionDay: any = null;
+  collectionDaysError = false;
+  private collectionLoadVersion = 0;
+
+  // Display-only comparison. The server remains responsible for saving the authoritative count.
+  get cashCountDifference(): number | null {
+    if (this.countedCash === null || !this.selectedCollectionDay || this.loadingCollectionDays) return null;
+    const counted = Number(this.countedCash), expected = Number(this.selectedCollectionDay.expected_cash);
+    return Number.isFinite(counted) && counted >= 0 && Number.isFinite(expected)
+      ? (Math.round(counted * 100) - Math.round(expected * 100)) / 100 : null;
+  }
+  get cashDifferenceAmount(): number { return Math.abs(this.cashCountDifference ?? 0); }
+  get cashDifferenceLabel(): string {
+    const difference = this.cashCountDifference;
+    return difference === null ? 'Diferencia del conteo' : difference === 0 ? 'El efectivo cuadra' : difference < 0 ? 'Falta efectivo' : 'Sobra efectivo';
+  }
+
+  onCollectionYearChange() {
+    this.selectedDate = '';
+    this.selectedCollectionDay = null;
+    this.countedCash = null;
+    this.countReason = '';
+    this.loadCollectionDays();
+  }
 
   loadCollectionDays() {
+    const version = ++this.collectionLoadVersion;
+    this.collectionDaysError = false;
     this.loadingCollectionDays = true;
     this.reportsService.getCollectionDays(this.collectionYear).subscribe({
       next: rows => {
+        if (version !== this.collectionLoadVersion) return;
         this.collectionDays = rows;
         this.loadingCollectionDays = false;
         this.onCollectionDateChange();
+        this.cdr.markForCheck();
       },
       error: () => {
+        if (version !== this.collectionLoadVersion) return;
+        this.collectionDaysError = true;
         this.collectionDays = [];
         this.loadingCollectionDays = false;
+        this.selectedCollectionDay = null;
+        this.cdr.markForCheck();
       }
     });
   }
@@ -108,7 +140,7 @@ export class ReporteGeneral implements OnInit {
         this.loadCollectionDays();
         this.messageService.add({severity:'success',summary:'Arqueo guardado',detail:'El conteo y su diferencia quedaron registrados. Genere el reporte para consultarlos.'});
       },
-      error: err => {this.savingCount=false;this.messageService.add({severity:'error',summary:'No se guardó el arqueo',detail:err.error?.error || 'Revise los datos'});}
+      error: err => {this.savingCount=false;this.cdr.markForCheck();this.messageService.add({severity:'error',summary:'No se guardó el arqueo',detail:err.error?.error || 'Revise los datos'});}
     });
   }
   previewUrl = '';
@@ -177,7 +209,7 @@ export class ReporteGeneral implements OnInit {
     },
     {
       id: 'daily-collections',
-      title: 'Cuadre de Caja y Arqueo de Recaudación',
+      title: 'Cuadre de caja',
       description: 'Detalla el dinero total esperado en efectivo físico (Caja Chica) y depósitos (Bancos) según la Fecha de Pago. Desglosa los cobros en Agua, Multas, Convenios e Ingresos Extraordinarios.',
       icon: 'pi-wallet',
       gradientFrom: '#0ea5e9',

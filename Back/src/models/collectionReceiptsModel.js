@@ -21,7 +21,7 @@ const readCollectionReceipt = async (connection, collectionId, useSnapshot = tru
     LEFT JOIN bank_accounts ba ON ba.account_id=pc.account_id WHERE pc.collection_id=?`, [id]);
   if (!header) throw invalid('Cobro no encontrado', 404);
   const [payments] = await connection.query(`SELECT p.payment_id, p.invoice_id, p.invoice_amount AS amount,
-    p.status, i.billing_month, i.invoice_type FROM payments p JOIN invoices i ON i.invoice_id=p.invoice_id
+    p.status, i.total_amount, i.billing_month, i.invoice_type FROM payments p JOIN invoices i ON i.invoice_id=p.invoice_id
     WHERE p.collection_id=? ORDER BY i.billing_month,p.invoice_id`, [id]);
   const [debts] = await connection.query(`SELECT dp.debt_payment_id, dp.agreement_id, dp.amount_paid AS amount,
     dp.status, pa.description FROM debt_payments dp JOIN payment_agreements pa ON pa.agreement_id=dp.agreement_id
@@ -47,9 +47,19 @@ const readCollectionReceipt = async (connection, collectionId, useSnapshot = tru
       item.status = movement.status;
       current.delete(item.key);
     }
+    // Los primeros comprobantes guardaban el código, pero no el tipo del medidor.
+    // Completar solo esa etiqueta al reimprimir; conservar lecturas e importes guardados.
+    const missingTypes = items.flatMap(item => item.readings || []).filter(r => !r.meter_type && r.code);
+    if (missingTypes.length) {
+      const [meters] = await connection.query('SELECT code,type FROM meters WHERE code IN (?)',
+        [[...new Set(missingTypes.map(r => r.code))]]);
+      const types = new Map(meters.map(m => [m.code,m.type]));
+      items = items.map(item => ({...item,readings:(item.readings || []).map(r =>
+        ({...r,meter_type:r.meter_type || types.get(r.code)}))}));
+    }
   } else {
     const ids = payments.map(p => p.invoice_id);
-    const [readings] = ids.length ? await connection.query(`SELECT r.invoice_id, m.code,
+    const [readings] = ids.length ? await connection.query(`SELECT r.invoice_id, m.code, m.type AS meter_type,
       r.previous_reading,r.current_reading,r.consumption,r.amount FROM readings r
       LEFT JOIN meters m ON m.meter_id=r.meter_id WHERE r.invoice_id IN (?) ORDER BY r.invoice_id,r.reading_id`, [ids]) : [[]];
     const [concepts] = ids.length ? await connection.query(`SELECT ic.invoice_id,
@@ -58,6 +68,7 @@ const readCollectionReceipt = async (connection, collectionId, useSnapshot = tru
       JOIN additional_concepts ac ON ac.concept_id=ic.concept_id WHERE ic.invoice_id IN (?)`, [ids]) : [[]];
     items = payments.map(p => ({
       key:`F-${p.payment_id}`,kind:'invoice',document_id:p.invoice_id,month:p.billing_month,
+      invoice_total:money(p.total_amount),previously_paid:money(p.total_amount-p.amount),
       description:`Factura #${p.invoice_id}`,amount:money(p.amount),status:p.status,
       readings:readings.filter(r=>Number(r.invoice_id)===Number(p.invoice_id)),
       concepts:concepts.filter(c=>Number(c.invoice_id)===Number(p.invoice_id))

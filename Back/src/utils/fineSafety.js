@@ -9,6 +9,7 @@ async function invoiceBlock(db, invoice) {
   if (invoice.status !== 'pending') return 'Factura pagada o anulada. Primero anule el cobro; la factura debe quedar pendiente.';
   const [payments] = await db.query("SELECT payment_id FROM payments WHERE invoice_id=? AND status='posted' LIMIT 1", [invoice.invoice_id]);
   if (payments.length) return 'Factura con pagos o abonos. Primero anule todos los cobros vigentes.';
+  try{await require('./invoiceCredit').assertNoAdvance(db,invoice.invoice_id);}catch(e){if(e.status)return e.message;throw e;}
   const [closed] = await db.query(`SELECT period_id FROM accounting_periods WHERE
     DATE(?) BETWEEN DATE(start_date) AND DATE(end_date) OR
     (DATE(start_date)<=LAST_DAY(CONCAT(?,'-01')) AND DATE(end_date)>=CONCAT(?,'-01')) LIMIT 1`,
@@ -36,8 +37,24 @@ async function selectableMonths(db) {
   for(const value of [current,previous]) {
     let reason=null;
     try { await assertSelectableMonth(db,value); } catch(e) { if(!e.status) throw e; reason=e.message; }
-    result.push({value,label:value,disabled:Boolean(reason),reason});
+    result.push({value,label:monthLabel(value),disabled:Boolean(reason),reason});
   }
   return result;
 }
-module.exports = {fail, assertMonthOpen, invoiceBlock, monthWindow, assertSelectableMonth, selectableMonths};
+function monthLabel(value) {
+  const names=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const [year,month]=value.split('-');
+  return `${names[Number(month)-1]} ${year}`;
+}
+async function correctionMonths(db, year) {
+  if(!Number.isInteger(Number(year)) || Number(year)<2000 || Number(year)>2100) throw fail('Año inválido (2000 a 2100)',400);
+  const result=[];
+  for(let n=1;n<=12;n++) {
+    const value=`${year}-${String(n).padStart(2,'0')}`;
+    let reason=null;
+    try {await assertMonthOpen(db,value);} catch(e) {if(!e.status) throw e;reason=e.message;}
+    result.push({value,label:monthLabel(value),disabled:Boolean(reason),reason});
+  }
+  return result;
+}
+module.exports = {fail, assertMonthOpen, invoiceBlock, monthWindow, assertSelectableMonth, selectableMonths, correctionMonths};

@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const {lockFinancialLedger}=require('../utils/periodLock');
+const {fail}=require('../utils/membership');
 
 const getAllMeters = async () => {
   const query = `
@@ -44,19 +46,34 @@ const createMeter = async (meter) => {
 
 const updateMeter = async (id, meter) => {
   const { code, type, initial_reading, installation_date, active } = meter;
-  const exists = await existsCode(code, id);
-  if (exists) throw new Error('Código de medidor ya registrado');
-  const [result] = await pool.query(
+  const db=await pool.getConnection();
+  try {
+    await db.beginTransaction();await lockFinancialLedger(db);
+    const [[current]]=await db.query('SELECT * FROM meters WHERE meter_id=? FOR UPDATE',[id]);
+    if(!current) throw fail('Medidor no encontrado',404);
+    const [[assigned]]=await db.query('SELECT history_id FROM meter_history WHERE meter_id=? AND assigned=1 LIMIT 1',[id]);
+    if(assigned && !Number(active)) throw fail('Retire la asignación con su lectura final antes de desactivar el medidor.');
+    const [[history]]=await db.query('SELECT history_id FROM meter_history WHERE meter_id=? LIMIT 1',[id]);
+    if(history && (type!==current.type || Number(initial_reading)!==Number(current.initial_reading))) throw fail('Un medidor con historial conserva su tipo y lectura inicial. Para sustituirlo, retire su asignación y vincule otro.');
+    const [result] = await db.query(
     `UPDATE meters SET code=?, type=?, initial_reading=?, installation_date=?, active=?
      WHERE meter_id=?`,
     [code, type, initial_reading, installation_date, active, id]
   );
-  return result.affectedRows;
+    await db.commit();return result.affectedRows;
+  }catch(e){await db.rollback();throw e;}finally{db.release();}
 };
 
 const deleteMeter = async (id) => {
-  const [result] = await pool.query('DELETE FROM meters WHERE meter_id=?', [id]);
-  return result.affectedRows;
+  const db=await pool.getConnection();
+  try {
+    await db.beginTransaction();await lockFinancialLedger(db);
+    const [[used]]=await db.query(`SELECT meter_id FROM meters WHERE meter_id=? AND
+      (EXISTS(SELECT 1 FROM meter_history WHERE meter_id=?) OR EXISTS(SELECT 1 FROM readings WHERE meter_id=?))`,[id,id,id]);
+    if(used) throw fail('El medidor tiene historial y no se elimina. Retire su asignación y luego desactívelo.');
+    const [result]=await db.query('DELETE FROM meters WHERE meter_id=?',[id]);
+    await db.commit();return result.affectedRows;
+  }catch(e){await db.rollback();throw e;}finally{db.release();}
 };
 
 module.exports = {

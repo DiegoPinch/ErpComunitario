@@ -1,9 +1,8 @@
 import { ConfirmService } from '../../../shared/components/confirm-dialog/confirm.service';
 import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subscription, timeout } from 'rxjs';
 import { CollectionQuote, PendingCollection } from '../../../core/models/collection.model';
 import { CollectionAttemptService } from '../../../core/services/collection-attempt.service';
-import { PdfPreview } from '../../../shared/components/pdf-preview/pdf-preview';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ListboxModule } from 'primeng/listbox';
@@ -22,12 +21,15 @@ import { BankAccountsService, BankAccount } from '../../../core/services/bank-ac
 import { UserPendingSummary, Invoice } from '../../../core/models/invoice.model';
 import { CustomTable } from '../../../shared/components/tables/custom-table/custom-table';
 import { TableAction } from '../../../shared/components/tables/custom-table/table-action.model';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { UserService } from '../../../core/services/user.service';
 
 @Component({
   selector: 'app-facturas-general',
   standalone: true,
   imports: [
     CommonModule,
+    RouterLink,
     FormsModule,
     ListboxModule,
     ButtonModule,
@@ -38,8 +40,7 @@ import { TableAction } from '../../../shared/components/tables/custom-table/tabl
     CheckboxModule,
     ToastModule,
     CustomTable,
-    SelectModule,
-    PdfPreview
+    SelectModule
   ],
   providers: [MessageService],
   templateUrl: './facturas-general.html',
@@ -52,22 +53,31 @@ export class FacturasGeneral implements OnInit, OnDestroy {
   private bankAccountService = inject(BankAccountsService);
   private messageService = inject(MessageService);
   private confirmationService = inject(ConfirmService);
+  private route = inject(ActivatedRoute, { optional: true });
+  private userService = inject(UserService);
+  private requestedUserLoaded = false;
 
   private attempts = inject(CollectionAttemptService);
   pendingCollection: PendingCollection | null = null;
   quote: CollectionQuote | null = null;
   quoteLoading = false;
   loadingUser = false;
+  userLoadError = '';
+  loadingCollections = false;
+  collectionsError = '';
+  loadingDetails = false;
+  detailsError = '';
+  private userRequest?: Subscription;
+  private collectionsRequest?: Subscription;
+  private detailsRequest?: Subscription;
   recoveryError = '';
   receiptError = '';
   receiptLoading = false;
   lastCollectionId: number | null = null;
   collectionHistory: any[] = [];
   showCollections = false;
-  showReceipt = false;
-  receiptUrl = '';
   private userLoadVersion = 0;
-  get collectionBlocked() {return this.paymentProcessing || this.quoteLoading || this.loadingUser || !!this.pendingCollection || !!this.recoveryError;}
+  get collectionBlocked() {return this.paymentProcessing || this.quoteLoading || this.loadingUser || !!this.userLoadError || !!this.pendingCollection || !!this.recoveryError;}
 
   users: any[] = [];
   selectedUser: any | null = null;
@@ -86,6 +96,7 @@ export class FacturasGeneral implements OnInit, OnDestroy {
   // Propiedades para el diálogo de cobro
   showPaymentDialog: boolean = false;
   amountReceived: number | null = null;
+  cashInputError = '';
   paymentProcessing = false;
   changeAmount: number = 0;
   totalToPay: number = 0;
@@ -159,6 +170,16 @@ export class FacturasGeneral implements OnInit, OnDestroy {
     this.invoicesService.getPendingUsers().subscribe(users => {
       this.users = users;
       this.calculateStats();
+      const requestedId = Number(this.route?.snapshot.queryParamMap.get('user_id'));
+      if (requestedId > 0 && !this.requestedUserLoaded) {
+        this.requestedUserLoaded = true;
+        const found = users.find((u: any) => u.user_id === requestedId);
+        if (found) this.onSelectUser({ value: found });
+        else this.userService.getUser(requestedId).subscribe({
+          next: user => this.onSelectUser({ value: { ...user, user_name: `${user.last_name} ${user.first_name}`, user_active: user.status } }),
+          error: err => this.messageService.add({ severity: 'error', summary: 'Usuario no disponible', detail: this.errorMessage(err) })
+        });
+      }
       this.cdr.detectChanges();
     });
   }
@@ -166,14 +187,20 @@ export class FacturasGeneral implements OnInit, OnDestroy {
   calculateStats() {
     this.stats.total_pending = this.users.reduce((acc, u) => acc + (u.pending_count || 0), 0);
     this.stats.total_amount = this.users.reduce((acc, u) => acc + (parseFloat(u.total_debt) || 0), 0);
-    this.stats.users_with_debt = this.users.filter(u => u.pending_count > 0).length;
+    this.stats.users_with_debt = this.users.filter(u => Number(u.total_debt) > 0).length;
   }
 
-  ngOnDestroy() {if(this.receiptUrl) URL.revokeObjectURL(this.receiptUrl);}
 
   onSelectUser(event: any) {
     const user = event.value;
     const version = ++this.userLoadVersion;
+    this.userRequest?.unsubscribe();
+    this.collectionsRequest?.unsubscribe();
+    this.detailsRequest?.unsubscribe();
+    this.userLoadError = this.collectionsError = this.detailsError = '';
+    this.loadingCollections = this.loadingDetails = false;
+    this.showCollections = this.showInvoiceDetailModal = this.showInvoicesTable = false;
+    this.formattedInvoices = [];
     this.selectedInvoices = [];
     this.selectedDebts = [];
     this.userDebts = [];
@@ -182,27 +209,54 @@ export class FacturasGeneral implements OnInit, OnDestroy {
     this.selectedUser = user ? {...user,invoices:[]} : null;
     if (!user) {this.loadingUser=false;return;}
     this.loadingUser = true;
-    forkJoin({invoices:this.invoicesService.getUserInvoices(user.user_id),
-      debts:this.agreementsService.getByUser(user.user_id),
-      collections:this.invoicesService.getUserCollections(user.user_id)}).subscribe({
-      next:({invoices,debts,collections})=>{
+    this.userRequest = forkJoin({invoices:this.invoicesService.getUserInvoices(user.user_id),
+      debts:this.agreementsService.getByUser(user.user_id)}).pipe(timeout(15000)).subscribe({
+      next:({invoices,debts})=>{
         if(version !== this.userLoadVersion) return;
-        this.selectedUser = {...user,invoices};
+        this.selectedUser = {...user,invoices,pending_count:invoices.filter(i=>i.status==='pending' && Number(i.total_amount)>0).length};
         this.prepareFormattedInvoices(invoices);
-        this.userDebts = debts.filter(d=>d.status==='active');
-        this.collectionHistory = collections;
+        this.userDebts = debts.filter(d=>d.status==='active' && Number(d.remaining_amount)>0);
         const firstPending = invoices.find(i=>i.status==='pending' && Number(i.total_amount)>0);
         this.selectedInvoices = firstPending ? [firstPending] : [];
-        if(firstPending) this.loadInvoiceDetailsIfNeeded(firstPending);
         this.loadingUser=false;
         this.cdr.detectChanges();
       },
       error:err=>{
         if(version !== this.userLoadVersion) return;
         this.loadingUser=false;
-        this.selectedUser=null;
-        this.messageService.add({severity:'error',summary:'No se cargó el usuario',detail:this.errorMessage(err)});
+        this.userLoadError=this.errorMessage(err);
         this.cdr.detectChanges();
+      }
+    });
+  }
+
+  ngOnDestroy() {
+    ++this.userLoadVersion;
+    this.userRequest?.unsubscribe();
+    this.collectionsRequest?.unsubscribe();
+    this.detailsRequest?.unsubscribe();
+  }
+
+  onOpenCollections() {
+    if (!this.selectedUser || this.loadingUser || this.userLoadError || this.loadingCollections) return;
+    this.showCollections = true;
+    this.loadingCollections = true;
+    this.collectionsError = '';
+    this.collectionHistory = [];
+    const version = this.userLoadVersion;
+    this.collectionsRequest?.unsubscribe();
+    this.collectionsRequest = this.invoicesService.getUserCollections(this.selectedUser.user_id).pipe(timeout(15000)).subscribe({
+      next: rows => {
+        if (version !== this.userLoadVersion) return;
+        this.collectionHistory = rows;
+        this.loadingCollections = false;
+        this.cdr.markForCheck();
+      },
+      error: err => {
+        if (version !== this.userLoadVersion) return;
+        this.collectionsError = this.errorMessage(err);
+        this.loadingCollections = false;
+        this.cdr.markForCheck();
       }
     });
   }
@@ -237,7 +291,6 @@ export class FacturasGeneral implements OnInit, OnDestroy {
 
   onCardClick(invoice: Invoice) {
     this.selectedInvoices = [invoice];
-    this.loadInvoiceDetailsIfNeeded(invoice);
     this.cdr.detectChanges();
   }
 
@@ -246,7 +299,6 @@ export class FacturasGeneral implements OnInit, OnDestroy {
       this.selectedInvoices = this.selectedInvoices.filter(i => i.invoice_id !== invoice.invoice_id);
     } else {
       this.selectedInvoices.push(invoice);
-      this.loadInvoiceDetailsIfNeeded(invoice);
     }
     this.cdr.detectChanges();
   }
@@ -330,17 +382,10 @@ export class FacturasGeneral implements OnInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
-  private loadInvoiceDetailsIfNeeded(invoice: Invoice) {
-    if (!invoice.details) {
-      this.invoicesService.getInvoiceDetails(invoice.invoice_id).subscribe(details => {
-        invoice.details = details;
-        this.cdr.detectChanges();
-      });
-    }
-  }
+  get selectedAlreadyPaid(){return this.roundMoney(this.selectedInvoices.reduce((sum,i)=>sum+Number(i.total_amount)-Number(i.remaining_amount??i.total_amount),0));}
 
   get totalSelectedInvoicesAmount(): number {
-    return this.roundMoney(this.selectedInvoices.reduce((acc, inv) => acc + Number(inv.total_amount), 0));
+    return this.roundMoney(this.selectedInvoices.reduce((acc, inv) => acc + Number(inv.remaining_amount??inv.total_amount), 0));
   }
 
   get totalSelectedDebtsAmount(): number {
@@ -387,7 +432,30 @@ export class FacturasGeneral implements OnInit, OnDestroy {
   }
 
   onOpenInvoiceDetail() {
+    if (!this.selectedInvoices.length || this.loadingDetails || this.loadingUser || this.userLoadError) return;
     this.showInvoiceDetailModal = true;
+    this.detailsError = '';
+    const missing = this.selectedInvoices.filter(invoice => !invoice.details);
+    if (missing.length) {
+      const version = this.userLoadVersion;
+      this.loadingDetails = true;
+      this.detailsRequest?.unsubscribe();
+      this.detailsRequest = forkJoin(missing.map(invoice => this.invoicesService.getInvoiceDetails(invoice.invoice_id)))
+        .pipe(timeout(15000)).subscribe({
+          next: details => {
+            if (version !== this.userLoadVersion) return;
+            missing.forEach((invoice, index) => invoice.details = details[index]);
+            this.loadingDetails = false;
+            this.cdr.markForCheck();
+          },
+          error: err => {
+            if (version !== this.userLoadVersion) return;
+            this.loadingDetails = false;
+            this.detailsError = this.errorMessage(err);
+            this.cdr.markForCheck();
+          }
+        });
+    }
     this.cdr.detectChanges();
   }
 
@@ -397,7 +465,7 @@ export class FacturasGeneral implements OnInit, OnDestroy {
 
   getTotalDebt(user: any): number {
     const invoicesDebt = (user?.invoices || []).filter((i:Invoice)=>i.status==='pending')
-      .reduce((sum:number,i:Invoice)=>sum+Number(i.total_amount),0);
+      .reduce((sum:number,i:Invoice)=>sum+Number(i.remaining_amount??i.total_amount),0);
     return this.roundMoney(invoicesDebt + this.userDebts.reduce((sum,d)=>sum+this.debtAvailable(d),0));
   }
 
@@ -431,6 +499,7 @@ export class FacturasGeneral implements OnInit, OnDestroy {
   openPaymentDialog() {
     if (this.paymentProcessing) return;
     this.amountReceived = null;
+    this.cashInputError = '';
     this.changeAmount = 0;
     this.paymentMethod = 'cash';
     this.accountId = null;
@@ -439,8 +508,26 @@ export class FacturasGeneral implements OnInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
+  onCashInput(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const value = input.valueAsNumber;
+    const invalid = input.validity.badInput || (input.value !== '' && (!Number.isFinite(value) || value < 0));
+    this.cashInputError = invalid ? 'Ingrese un importe de cero o mayor.' : '';
+    this.amountReceived = invalid || input.value === '' ? null : value;
+    if (invalid) input.value = '';
+    this.calculateChange();
+  }
+
+  onCashKeydown(event: KeyboardEvent) {
+    if (!event.ctrlKey && !event.metaKey && ['-', '+', 'e', 'E'].includes(event.key)) event.preventDefault();
+  }
+
+  get cashAmountValid(): boolean {
+    return this.amountReceived !== null && Number.isFinite(this.amountReceived) && this.amountReceived >= 0 && this.amountReceived >= this.totalToPay;
+  }
+
   calculateChange() {
-    if (this.amountReceived !== null) {
+    if (this.amountReceived !== null && Number.isFinite(this.amountReceived) && this.amountReceived >= 0) {
       this.changeAmount = this.roundMoney(Math.max(0, this.amountReceived - this.totalToPay));
     } else {
       this.changeAmount = 0;
@@ -459,7 +546,7 @@ export class FacturasGeneral implements OnInit, OnDestroy {
     if (this.paymentProcessing || !this.showPaymentDialog || !this.quote || this.pendingCollection) return;
     if (!Number.isFinite(this.totalToPay) || this.totalToPay <= 0) return;
     if (this.paymentMethod === 'cash') {
-      if (this.amountReceived === null || !Number.isFinite(this.amountReceived) || this.amountReceived < this.totalToPay) {
+      if (!this.cashAmountValid) {
         this.messageService.add({
           severity: 'warn',
           summary: 'Atención',
@@ -541,17 +628,14 @@ export class FacturasGeneral implements OnInit, OnDestroy {
     this.lastCollectionId=collectionId;
     this.receiptLoading=true;
     this.receiptError='';
-    this.invoicesService.getCollectionReceipt(collectionId).subscribe({
-      next:blob=>{
-        if(this.receiptUrl) URL.revokeObjectURL(this.receiptUrl);
-        this.receiptUrl=URL.createObjectURL(blob);
+    this.invoicesService.printCollectionReceipt(collectionId).subscribe({
+      next:()=>{
         this.receiptLoading=false;
-        this.showReceipt=true;
         this.cdr.markForCheck();
       },
       error:()=>{
         this.receiptLoading=false;
-        this.receiptError=`El cobro #${collectionId} está registrado. No se pudo cargar el PDF; puede reintentarlo aquí o desde el historial sin volver a cobrar.`;
+        this.receiptError=`El cobro #${collectionId} está registrado. No se pudo abrir la impresión; abra Recibos / Imprimir para reintentarlo sin volver a cobrar.`;
         this.cdr.markForCheck();
       }
     });
@@ -559,6 +643,7 @@ export class FacturasGeneral implements OnInit, OnDestroy {
 
   private roundMoney(value:number) {return Math.round((value+Number.EPSILON)*100)/100;}
   private errorMessage(error:any):string {
+    if(error?.name === 'TimeoutError') return 'La consulta está tardando demasiado. Revise la conexión e intente nuevamente.';
     return error?.error?.error || error?.error?.message || 'No se pudo completar la consulta. Inténtelo nuevamente.';
   }
 
@@ -571,11 +656,16 @@ export class FacturasGeneral implements OnInit, OnDestroy {
   }
 
   onViewAllInvoices() {
+    if(this.loadingUser || this.userLoadError) return;
     this.showInvoicesTable = true;
     this.cdr.detectChanges();
   }
 
   onVoidPayment(invoice: Invoice) {
+    if(invoice.advance_entry_id&&!invoice.cash_payment_id) {
+      this.messageService.add({severity:'info',summary:'Pagada con anticipo',detail:'Anule la aplicación #'+invoice.advance_entry_id+' desde Anticipos. Se restaurará el saldo a favor y las facturas de esa operación.'});
+      return;
+    }
     this.confirmationService.confirm({
       message: `¿Estás seguro de que deseas ANULAR el pago de la factura de ${this.formatMonth(invoice.billing_month)}? La factura volverá a estar pendiente de cobro.`,
       header: 'Confirmar Anulación',
@@ -607,7 +697,8 @@ export class FacturasGeneral implements OnInit, OnDestroy {
   }
 
   downloadPDF(invoice: Invoice) {
-    this.invoicesService.printReceipt([invoice.invoice_id]).subscribe();
+    const print=invoice.advance_entry_id&&!invoice.cash_payment_id?this.invoicesService.printAdvanceReceipt(invoice.advance_entry_id):this.invoicesService.printReceipt([invoice.invoice_id]);
+    print.subscribe({error:()=>this.messageService.add({severity:'error',summary:'No se pudo imprimir',detail:'El pago está guardado. Intente nuevamente desde el historial.'})});
   }
 
   formatMonth(billingMonth: string): string {

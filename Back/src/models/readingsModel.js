@@ -13,6 +13,15 @@ const getReadingById = async (id) => {
 
 // obtener la ultima lectura de un medidor
 const getLatestReadingByMeter = async (meterId, month_year) => {
+  const [[assignment]] = await pool.query(`SELECT opening_reading,assignment_date FROM meter_history
+    WHERE meter_id=? AND assigned=1 AND opening_reading IS NOT NULL
+    AND assignment_date<=LAST_DAY(CONCAT(?,'-01')) LIMIT 1`,[meterId,month_year]);
+  if(assignment) {
+    const [[reading]]=await pool.query(`SELECT current_reading,month_year FROM readings WHERE meter_id=?
+      AND month_year>=DATE_FORMAT(?,'%Y-%m') AND month_year<? ORDER BY month_year DESC LIMIT 1`,[meterId,assignment.assignment_date,month_year]);
+    return reading ? {previous_reading:reading.current_reading,month_year:reading.month_year,source:'reading'}
+      : {previous_reading:assignment.opening_reading,month_year:assignment.assignment_date,source:'assignment'};
+  }
   const queryReading = `
     SELECT current_reading, month_year 
     FROM readings 
@@ -74,6 +83,7 @@ const getAssignmentStatus = async () => {
     FROM users u
     INNER JOIN meter_history mh ON u.user_id = mh.user_id AND mh.assigned = 1
     INNER JOIN meters m ON mh.meter_id = m.meter_id
+    WHERE u.status=TRUE AND m.active=TRUE
     ORDER BY (u.national_id REGEXP "^[A-Za-z]") ASC, u.last_name, u.first_name;
   `;
   const [rows] = await pool.query(query);
@@ -116,15 +126,18 @@ const recordReadingWithSP = async (data) => {
   try {
     await connection.beginTransaction();
     await lockFinancialLedger(connection);
+    await require('../utils/membership').assertActive(connection,Number(user_id),month_year);
     const [assignments] = await connection.query(
-      `SELECT history_id FROM meter_history
-       WHERE user_id=? AND meter_id=? AND assigned=1 LIMIT 1 FOR UPDATE`, [Number(user_id), Number(meter_id)]
+      `SELECT mh.history_id FROM meter_history mh JOIN meters m ON m.meter_id=mh.meter_id
+       WHERE mh.user_id=? AND mh.meter_id=? AND mh.assigned=1 AND m.active=TRUE
+       AND mh.assignment_date<=LAST_DAY(CONCAT(?,'-01')) LIMIT 1 FOR UPDATE`, [Number(user_id), Number(meter_id),month_year]
     );
     if (!assignments.length) throw Object.assign(new Error('El medidor no está asignado al usuario indicado'), { status: 409 });
     const [existingInvoices] = await connection.query(
-      `SELECT issue_date FROM invoices WHERE user_id=? AND billing_month=? AND invoice_type='water'
+      `SELECT invoice_id,issue_date FROM invoices WHERE user_id=? AND billing_month=? AND invoice_type='water'
        LIMIT 1 FOR UPDATE`, [Number(user_id), month_year]
     );
+    if(existingInvoices.length)await require('../utils/invoiceCredit').assertNoAdvance(connection,existingInvoices[0].invoice_id);
     await assertAccountingDateOpen(connection, existingInvoices[0]?.issue_date || new Date());
     const [result] = await connection.query('CALL sp_record_reading_and_invoice(?, ?, ?, ?)',
       [Number(user_id), Number(meter_id), month_year, Number(current_reading)]);

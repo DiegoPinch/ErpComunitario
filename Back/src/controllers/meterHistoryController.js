@@ -25,7 +25,7 @@ const getAvailableMeters = async (req, res, next) => {
 const removeAssignment = async (req, res, next) => {
   try {
     const id = req.params.id;
-    const rows = await meterHistoryModel.removeAssignment(id);
+    const rows = await meterHistoryModel.removeAssignment(id,req.user.id,req.body.reason);
     if (!rows) {
       return res.status(404).json({ message: 'Asignación no encontrada o ya retirada' });
     }
@@ -39,7 +39,7 @@ const removeAssignment = async (req, res, next) => {
 const assignMeter = async (req, res, next) => {
   try {
     const data = req.body;
-    const id = await meterHistoryModel.createMeterHistoryWithValidation(data);
+    const id = await meterHistoryModel.createMeterHistoryWithValidation(data,req.user.id);
     res.status(201).json({ history_id: id, message: 'Medidor asignado exitosamente' });
   } catch (err) {
     // Si es error de validación (medidor ya asignado o usuario ya tiene ese tipo), devolver 400
@@ -54,7 +54,7 @@ const assignMeter = async (req, res, next) => {
 const createAndAssignMeter = async (req, res, next) => {
   try {
     const data = req.body;
-    const meterId = await meterHistoryModel.createAndAssignMeter(data);
+    const meterId = await meterHistoryModel.createAndAssignMeter(data,req.user.id);
     res.status(201).json({ meter_id: meterId, message: 'Medidor creado y asignado exitosamente' });
   } catch (err) {
     if (err.message.includes('ya existe') || err.message.includes('ya tiene un medidor')) {

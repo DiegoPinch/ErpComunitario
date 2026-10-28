@@ -1,33 +1,48 @@
 <div class="bg-white rounded-lg shadow-md p-6">
     <p-toast></p-toast>
 
-    <div class="flex justify-between items-center mb-6 border-b border-slate-100 pb-4">
+    <div class="flex flex-wrap gap-3 justify-between items-center mb-4 border-b border-slate-100 pb-4">
         <div>
             <h1 class="text-2xl font-bold text-gray-800">Toma de Asistencia</h1>
             <p class="text-xs text-gray-500 mt-1" *ngIf="meeting">
-                {{ meeting.meeting_type === 'minga' ? 'Minga' : 'Sesión' }}: <span class="font-semibold text-gray-700">{{ meeting.reason }}</span> - Fecha: <span class="font-semibold text-gray-700">{{ formatDate(meeting.meeting_date) }}</span> - Multa: <span class="font-semibold text-red-600">${{ meeting.fine_amount }}</span>
+                {{ meeting.meeting_type === 'minga' ? 'Minga' : 'Sesión' }}: <span class="font-semibold text-gray-700">{{ meeting.reason }}</span> - Fecha: <span class="font-semibold text-gray-700">{{ formatDate(meeting.meeting_date) }}</span>
+                · Inasistencia: <strong>${{ meeting.fine_amount | number:'1.2-2' }}</strong>
+                · Atraso: <strong>${{ meeting.late_fine_amount | number:'1.2-2' }}</strong>
             </p>
         </div>
-        <div class="flex items-center gap-2">
-            <p-button label="Actualizar bloqueos" icon="pi pi-refresh" (click)="loadAttendanceList()" [disabled]="saving || loading" [loading]="loading"
+        <div class="flex flex-wrap items-center gap-2">
+            <p-button [label]="pendingCount ? 'Verificar pendientes' : 'Actualizar lista'" icon="pi pi-refresh" (click)="loadAttendanceList()" [disabled]="saving || loading" [loading]="loading"
                 styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-1.5 !px-3 !text-xs !font-semibold shadow-sm rounded-lg transition-all duration-150 cursor-pointer disabled:opacity-30"></p-button>
             <p-button (click)="goBack()" label="Volver" icon="pi pi-chevron-left"
                 styleClass="p-button-text !text-slate-500 hover:!bg-slate-100 !py-1.5 !px-3 !text-xs !font-semibold rounded-lg transition-all duration-150 cursor-pointer"></p-button>
-            <p-button (click)="saveAttendance()" [disabled]="loading || saving || !meeting" [loading]="saving" label="Guardar Asistencia" icon="pi pi-save"
-                styleClass="!bg-primary hover:!bg-primary/90 !text-white !border-none !py-1.5 !px-3 !text-xs !font-semibold shadow-sm rounded-lg transition-all duration-150 cursor-pointer disabled:opacity-30"></p-button>
         </div>
     </div>
 
     <p class="mb-4 bg-blue-50 p-3" *ngIf="meeting">Mes de factura para las multas: <strong>{{ meeting.application_month }}</strong>. Si la factura tiene cobros, primero anule todos sus pagos desde Facturas y luego actualice esta lista. Una factura anulada o un período cerrado no habilitan cambios.</p>
+    <div class="mb-4 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-3 text-sm text-slate-700" role="status" aria-live="polite">
+        <div class="flex flex-wrap gap-2 items-center font-semibold">
+            <i [class]="saving ? 'pi pi-spin pi-spinner' : 'pi pi-cloud-upload'" aria-hidden="true"></i>
+            <span>{{ saving ? 'Guardando asistencia…' : 'Guardado automático activo' }}</span>
+            <span *ngIf="pendingCount" class="text-amber-700">· {{ pendingCount }} cambios pendientes de confirmar</span>
+        </div>
+        <p class="mt-1 text-xs leading-relaxed">Cada selección se guarda y aplica o retira su multa inmediatamente. Las observaciones se guardan al dejar de escribir. No necesita guardar toda la lista al final.</p>
+        <p *ngIf="pendingCount" class="mt-1 text-xs leading-relaxed">Los pendientes se conservan en este navegador para recuperarlos con la misma cuenta. Una fila pendiente todavía no confirma que la multa se haya aplicado.</p>
+    </div>
+    <p *ngIf="loadError" role="alert" class="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{{ loadError }}</p>
+    <p *ngIf="storageError" role="alert" class="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">No se pudo asegurar la copia local: {{ storageError }} Mantenga abierta la página hasta resolver los pendientes.</p>
     <!-- Panel de Estadísticas -->
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+    <div class="grid grid-cols-2 md:grid-cols-6 gap-4 mb-6">
         <div class="bg-blue-50 border border-blue-100 rounded-xl p-3 py-2 text-center shadow-sm">
             <p class="text-[9px] text-blue-600 font-bold uppercase tracking-wider leading-none mb-1">Total Usuarios</p>
             <p class="text-lg font-bold text-blue-800 leading-none mt-1">{{ stats.total }}</p>
         </div>
         <div class="bg-green-50 border border-green-100 rounded-xl p-3 py-2 text-center shadow-sm">
-            <p class="text-[9px] text-green-600 font-bold uppercase tracking-wider leading-none mb-1">Asistieron</p>
+            <p class="text-[9px] text-green-600 font-bold uppercase tracking-wider leading-none mb-1">Puntuales</p>
             <p class="text-lg font-bold text-green-800 leading-none mt-1">{{ stats.present }}</p>
+        </div>
+        <div class="bg-orange-50 border border-orange-100 rounded-xl p-3 py-2 text-center shadow-sm">
+            <p class="text-[9px] text-orange-700 font-bold uppercase tracking-wider leading-none mb-1">Atrasos</p>
+            <p class="text-lg font-bold text-orange-800 leading-none mt-1">{{ stats.late }}</p>
         </div>
         <div class="bg-red-50 border border-red-100 rounded-xl p-3 py-2 text-center shadow-sm">
             <p class="text-[9px] text-red-600 font-bold uppercase tracking-wider leading-none mb-1">Faltaron (Multas)</p>
@@ -36,6 +51,10 @@
         <div class="bg-yellow-50 border border-yellow-100 rounded-xl p-3 py-2 text-center shadow-sm">
             <p class="text-[9px] text-yellow-600 font-bold uppercase tracking-wider leading-none mb-1">Justificados</p>
             <p class="text-lg font-bold text-yellow-800 leading-none mt-1">{{ stats.justified }}</p>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 py-2 text-center shadow-sm">
+            <p class="text-[9px] text-slate-600 font-bold uppercase tracking-wider leading-none mb-1">Por registrar</p>
+            <p class="text-lg font-bold text-slate-700 leading-none mt-1">{{ stats.unrecorded }}</p>
         </div>
     </div>
 
@@ -63,29 +82,49 @@
                 <td class="!py-3 !px-4">{{ rowIndex + 1 }}</td>
                 <td class="!py-3 !px-4"><span class="font-semibold text-slate-700 text-sm">{{ user.user_name }}</span></td>
                 <td class="!py-3 !px-4">
-                    <div class="flex gap-4 items-center">
+                    <div class="flex flex-wrap gap-x-4 gap-y-2 items-center">
                         <div class="flex items-center gap-1">
-                            <p-radioButton name="status_{{user.user_id}}" value="yes" [(ngModel)]="user.attended" (onClick)="onAttendedChange()" [disabled]="user.locked || saving || loading"></p-radioButton>
-                            <label class="text-xs text-gray-700 cursor-pointer select-none">Asistió</label>
+                            <p-radioButton name="status_{{user.user_id}}" inputId="yes_{{user.user_id}}" value="yes" [ngModel]="isRecorded(user) ? user.attended : null" (ngModelChange)="onAttendedChange(user, $event)" [disabled]="isRowDisabled(user)"></p-radioButton>
+                            <label for="yes_{{user.user_id}}" class="text-xs text-gray-700 cursor-pointer select-none">Asistió</label>
                         </div>
                         <div class="flex items-center gap-1">
-                            <p-radioButton name="status_{{user.user_id}}" value="no" [(ngModel)]="user.attended" (onClick)="onAttendedChange()" [disabled]="user.locked || saving || loading"></p-radioButton>
-                            <label class="text-xs text-gray-700 cursor-pointer select-none">Faltó</label>
+                            <p-radioButton name="status_{{user.user_id}}" inputId="no_{{user.user_id}}" value="no" [ngModel]="isRecorded(user) ? user.attended : null" (ngModelChange)="onAttendedChange(user, $event)" [disabled]="isRowDisabled(user)"></p-radioButton>
+                            <label for="no_{{user.user_id}}" class="text-xs text-gray-700 cursor-pointer select-none">Faltó</label>
                         </div>
                         <div class="flex items-center gap-1">
-                            <p-radioButton name="status_{{user.user_id}}" value="justified" [(ngModel)]="user.attended" (onClick)="onAttendedChange()" [disabled]="user.locked || saving || loading"></p-radioButton>
-                            <label class="text-xs text-gray-700 cursor-pointer select-none">Justificado</label>
+                            <p-radioButton name="status_{{user.user_id}}" inputId="justified_{{user.user_id}}" value="justified" [ngModel]="isRecorded(user) ? user.attended : null" (ngModelChange)="onAttendedChange(user, $event)" [disabled]="isRowDisabled(user)"></p-radioButton>
+                            <label for="justified_{{user.user_id}}" class="text-xs text-gray-700 cursor-pointer select-none">Justificado</label>
                         </div>
-                        
+
+                        <div class="flex items-center gap-1">
+                            <p-radioButton name="status_{{user.user_id}}" inputId="late_{{user.user_id}}" value="late" [ngModel]="isRecorded(user) ? user.attended : null" (ngModelChange)="onAttendedChange(user, $event)" [disabled]="isRowDisabled(user)"></p-radioButton>
+                            <label for="late_{{user.user_id}}" class="text-xs text-gray-700 cursor-pointer select-none">Atrasó</label>
+                        </div>
                         <p-tag *ngIf="user.locked" severity="warn" value="Bloqueada" [pTooltip]="user.lock_reason" class="text-[9px]"></p-tag>
-                        <p-tag *ngIf="!user.locked && user.invoice_status === 'pending' && user.attended === 'no'" severity="warn" value="Multa en Planilla" pTooltip="Esta multa se cargó en su factura mensual pendiente." class="text-[9px]"></p-tag>
+                        <span *ngIf="!user.locked && (user.attended === 'no' || user.attended === 'late')" class="text-xs font-semibold text-amber-700">
+                            Multa: ${{ (user.attended === 'late' ? meeting?.late_fine_amount : meeting?.fine_amount) | number:'1.2-2' }} · {{ pending.has(user.user_id) ? 'pendiente de confirmar' : 'registrada' }}
+                        </span>
                     </div>
                     <p *ngIf="user.locked" class="mt-2 text-xs text-amber-700">{{ user.lock_reason }}</p>
+                    <div class="mt-2 flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
+                        <span *ngIf="savingId === user.user_id" class="text-blue-700"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Guardando…</span>
+                        <span *ngIf="pending.has(user.user_id) && savingId !== user.user_id" class="text-amber-700"><i class="pi pi-clock" aria-hidden="true"></i> Pendiente</span>
+                        <span *ngIf="!pending.has(user.user_id) && user.attendance_id" class="text-emerald-700"><i class="pi pi-check-circle" aria-hidden="true"></i> Guardado</span>
+                        <span *ngIf="!isRecorded(user)" class="text-slate-500">Sin registrar: seleccione una opción.</span>
+                    </div>
+                    <div *ngIf="rowErrors.has(user.user_id)" role="alert" class="mt-2 text-xs text-amber-800 leading-relaxed">
+                        <p>{{ rowErrors.get(user.user_id) }}</p>
+                        <p>Último estado consultado en el servidor: <strong>{{ serverStatus(user) }}</strong>.</p>
+                        <div class="mt-1 flex flex-wrap gap-3">
+                            <button type="button" (click)="loadAttendanceList()" [disabled]="saving || loading" class="underline font-semibold disabled:opacity-50">Verificar / reintentar</button>
+                            <button type="button" (click)="discardPending(user)" [disabled]="saving || loading" class="underline disabled:opacity-50">Descartar pendiente</button>
+                        </div>
+                    </div>
                 </td>
                 <td class="!py-3 !px-4">
-                    <input type="text" pInputText [(ngModel)]="user.observations" placeholder="Escriba una observación..." 
-                        class="w-full px-2.5 py-1 text-xs text-slate-700 bg-slate-50/50 border border-slate-200 focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-all" 
-                        [disabled]="user.locked || saving || loading" />
+                    <input type="text" pInputText [ngModel]="user.observations" (ngModelChange)="onObservationChange(user, $event)" [attr.aria-label]="'Observación de ' + user.user_name" placeholder="Escriba una observación..."
+                        class="w-full px-2.5 py-1 text-xs text-slate-700 bg-slate-50/50 border border-slate-200 focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-all"
+                        [disabled]="isRowDisabled(user, true) || !isRecorded(user)" />
                 </td>
             </tr>
         </ng-template>

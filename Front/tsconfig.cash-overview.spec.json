@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.spec.json","include":["src/**/*.d.ts","src/app/features/caja/estado-caja/estado-caja.spec.ts"]}

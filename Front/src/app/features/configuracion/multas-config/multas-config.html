@@ -32,7 +32,7 @@
             </div>
 
             <div class="flex flex-col gap-2">
-                <label class="font-semibold text-gray-700">Monto por Defecto ($)</label>
+                <label class="font-semibold text-gray-700">Multa por inasistencia ($)</label>
                 <p-inputNumber formControlName="default_amount" [minFractionDigits]="2" [maxFractionDigits]="2"
                     [min]="0" styleClass="w-full" inputStyleClass="w-full" placeholder="0.00">
                 </p-inputNumber>
@@ -41,6 +41,13 @@
                 </small>
             </div>
 
+            <div class="flex flex-col gap-2">
+                <label for="late-amount" class="font-semibold text-gray-700">Multa por atraso ($)</label>
+                <p-inputNumber inputId="late-amount" formControlName="late_amount" [minFractionDigits]="2" [maxFractionDigits]="2"
+                    [min]="0" [max]="99999999.99" styleClass="w-full" inputStyleClass="w-full"></p-inputNumber>
+                <small class="text-slate-500">Se copia a las nuevas sesiones que usen esta tarifa. Cambiarla no modifica sesiones ni multas anteriores. Use $0.00 si no se cobra atraso.</small>
+                <small class="text-red-500" *ngIf="configForm.get('late_amount')?.touched && configForm.get('late_amount')?.invalid">Ingrese un importe válido.</small>
+            </div>
             <div class="flex flex-col gap-2">
                 <label class="font-semibold text-gray-700">Descripción / Notas</label>
                 <textarea formControlName="description" rows="3" placeholder="Detalles de la multa..." class="w-full border border-gray-300 rounded p-2 text-sm focus:outline-none focus:border-blue-500"></textarea>

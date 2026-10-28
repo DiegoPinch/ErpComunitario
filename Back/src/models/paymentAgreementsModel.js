@@ -1,3 +1,4 @@
+const credit=require('../utils/invoiceCredit');
 const pool = require('../config/db');
 const { money, validatePaymentMethod } = require('../utils/accountingRules');
 const { assertAccountingDateOpen, lockFinancialLedger } = require('../utils/periodLock');
@@ -14,7 +15,7 @@ const getAllAgreements = async () => {
 
 const getAgreementsByUserId = async (user_id) => {
     const [rows] = await pool.query(`SELECT pa.*,
-      pa.remaining_amount - COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot,ac.amount))
+      pa.remaining_amount - COALESCE((SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot,ac.amount)-${credit.conceptCredit()}))
         FROM invoice_concept ic JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
         JOIN invoices i ON i.invoice_id=ic.invoice_id
         WHERE ic.agreement_id=pa.agreement_id AND i.status='pending'),0) AS available_direct_amount
@@ -203,8 +204,10 @@ const processActiveAgreementsForMonth = async (billing_month) => {
 
         // Obtener todos los convenios activos que aplican para este mes o antes
         const [agreements] = await connection.query(
-            "SELECT * FROM payment_agreements WHERE status = 'active' AND start_month <= ? FOR UPDATE",
-            [billing_month]
+            `SELECT pa.* FROM payment_agreements pa JOIN users u ON u.user_id=pa.user_id WHERE pa.status = 'active'
+             AND u.status=TRUE AND start_month <= ? AND EXISTS(SELECT 1 FROM user_service_periods usp WHERE usp.user_id=u.user_id
+             AND usp.start_date<=LAST_DAY(CONCAT(?,'-01')) AND (usp.end_date IS NULL OR usp.end_date>=CONCAT(?,'-01'))) FOR UPDATE`,
+            [billing_month,billing_month,billing_month]
         );
 
         let processed = 0;
@@ -212,7 +215,7 @@ const processActiveAgreementsForMonth = async (billing_month) => {
         for (const agreement of agreements) {
             if (!agreement.installment_amount || Number(agreement.installment_amount) <= 0) continue;
             const [reservedRows] = await connection.query(
-                `SELECT COALESCE(SUM(COALESCE(ic.amount_snapshot, ac.amount)),0) AS reserved_amount
+                `SELECT COALESCE(SUM(GREATEST(0,COALESCE(ic.amount_snapshot, ac.amount)-${credit.conceptCredit()})),0) AS reserved_amount
                  FROM invoice_concept ic
                  JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
                  JOIN invoices i ON i.invoice_id=ic.invoice_id

@@ -1,0 +1,4 @@
+{
+  "extends":"./tsconfig.spec.json",
+  "include":["src/**/*.d.ts","src/app/features/tesoreria/anticipos/anticipos.spec.ts","src/app/core/services/advances.service.spec.ts"]
+}

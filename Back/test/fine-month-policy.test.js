@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {monthWindow,assertSelectableMonth,selectableMonths}=require('../src/utils/fineSafety');
+const {monthWindow,assertSelectableMonth,selectableMonths,correctionMonths}=require('../src/utils/fineSafety');
 const db=({closed=false,paid=false}={})=>({query:async sql=>[sql.includes('accounting_periods')?(closed?[{period_id:1}]:[]):(paid?[{invoice_id:1}]:[])]});
 test('ventana mensual usa Ecuador y resuelve cambio de año',()=>{
   assert.deepEqual(monthWindow(new Date('2026-01-01T06:00:00Z')),{current:'2026-01',previous:'2025-12'});
@@ -20,4 +20,13 @@ test('anterior cobrado y períodos cerrados no son seleccionables',async()=>{
   const options=await selectableMonths(db({paid:true}));
   assert.equal(options[0].disabled,false);
   assert.equal(options[1].disabled,true);
+});
+
+test('corrección muestra los doce meses por nombre y valida cierres y año',async()=>{
+  const months=await correctionMonths(db({paid:true}),2025);
+  assert.equal(months.length,12);
+  assert.deepEqual(months[0],{value:'2025-01',label:'Enero 2025',disabled:false,reason:null});
+  assert.equal(months[11].label,'Diciembre 2025');
+  assert.ok((await correctionMonths(db({closed:true}),2025)).every(m=>m.disabled && m.reason));
+  await assert.rejects(correctionMonths(db(),'NaN'),/Año inválido/);
 });

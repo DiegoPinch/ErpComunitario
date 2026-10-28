@@ -8,6 +8,7 @@ export interface FineConfiguration {
   name: string;
   fine_type: 'session' | 'minga';
   default_amount: number;
+  late_amount?: number;
   description?: string;
   created_at?: string;
 }

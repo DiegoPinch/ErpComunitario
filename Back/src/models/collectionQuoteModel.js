@@ -1,5 +1,7 @@
+const credit=require('../utils/invoiceCredit');
 const pool = require('../config/db');
 const { money, assertUniqueIds } = require('../utils/accountingRules');
+const {assertCollectionReadings} = require('../utils/collectionReadings');
 const invalid = message => Object.assign(new Error(message), {status:409});
 
 const getCollectionQuote = async ({user_id, all = false, invoice_ids = [], debt_payments = []}) => {
@@ -15,14 +17,16 @@ const getCollectionQuote = async ({user_id, all = false, invoice_ids = [], debt_
     if (!user) throw invalid('Usuario no encontrado');
     const [pending] = await connection.query(`SELECT invoice_id,billing_month,total_amount FROM invoices
       WHERE user_id=? AND status='pending' AND total_amount>0 ORDER BY billing_month,invoice_id`,[userId]);
+    for(const i of pending){i.invoice_total=i.total_amount;i.total_amount=await credit.invoiceBalance(connection,i);}
     const [agreements] = await connection.query(`SELECT pa.agreement_id,pa.description,pa.remaining_amount,
-      pa.remaining_amount - COALESCE((SELECT SUM(COALESCE(ic.amount_snapshot,ac.amount))
+      pa.remaining_amount - COALESCE((SELECT SUM(GREATEST(0,COALESCE(ic.amount_snapshot,ac.amount)-${credit.conceptCredit()}))
         FROM invoice_concept ic JOIN additional_concepts ac ON ac.concept_id=ic.concept_id
         JOIN invoices i ON i.invoice_id=ic.invoice_id
         WHERE ic.agreement_id=pa.agreement_id AND i.status='pending'),0) AS available_direct_amount
       FROM payment_agreements pa WHERE pa.user_id=? AND pa.status='active' ORDER BY pa.agreement_id`,[userId]);
     const invoices = all ? pending : pending.filter(i=>selectedIds.includes(Number(i.invoice_id)));
     if (!all && invoices.length !== selectedIds.length) throw invalid('La selección cambió: revise las facturas pendientes');
+    await assertCollectionReadings(connection,invoices.map(i=>i.invoice_id));
     const debts = all ? agreements.filter(a=>money(a.available_direct_amount)>0).map(a=>({agreement_id:a.agreement_id,amount:money(a.available_direct_amount),description:a.description}))
       : debt_payments.map(d=>{
         const a = agreements.find(a=>Number(a.agreement_id)===Number(d.agreement_id));

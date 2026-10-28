@@ -14,9 +14,9 @@ const fixture = () => [
 test('separa el resumen mensual de facturas de convenios y extraordinarios cobrados en octubre', () => {
     const result = buildIncomeAnnexes(fixture(), 5319.59);
     assert.deepEqual(result.summaryRows, [
-        { month: '2026-01', invoices: 564.62, agreements: 0, extraordinary: 0, total: 564.62 },
-        { month: '2026-09', invoices: 569.54, agreements: 0, extraordinary: 0, total: 569.54 },
-        { month: 'SIN-MES', invoices: 0, agreements: 388.30, extraordinary: 3797.13, total: 4185.43 }
+        { month: '2026-01', invoices: 564.62, agreements: 0, extraordinary: 0, advances:0, total: 564.62 },
+        { month: '2026-09', invoices: 569.54, agreements: 0, extraordinary: 0, advances:0, total: 569.54 },
+        { month: 'SIN-MES', invoices: 0, agreements: 388.30, extraordinary: 3797.13, advances:0, total: 4185.43 }
     ]);
     assert.equal(result.otherTotal, 4185.43);
     assert.deepEqual(result.invoiceRows, [
@@ -52,7 +52,7 @@ test('sin mes facturado no inventa fechas y suma centavos exactamente', () => {
         { type: 'Factura de Agua', billing_month: null, trans_date: '2026-10-01', amount: 0.1 },
         { type: 'Ingreso Extraordinario', trans_date: '2026-10-01', amount: 0.2 }
     ], 0.3);
-    assert.deepEqual(result.summaryRows, [{month:'SIN-MES',invoices:0.1,agreements:0,extraordinary:0.2,total:0.3}]);
+    assert.deepEqual(result.summaryRows, [{month:'SIN-MES',invoices:0.1,agreements:0,extraordinary:0.2,advances:0,total:0.3}]);
     assert.deepEqual(buildIncomeAnnexes([],0).detailRows, []);
     assert.throws(() => buildIncomeAnnexes([{type:'Desconocido',amount:1}],1), /no reconocido/);
 });

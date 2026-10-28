@@ -28,7 +28,7 @@ export class MeterHistoryService {
         return this.http.post<any>(`${this.apiUrl}/quick-setup`, data);
     }
 
-    removeAssignment(id: number): Observable<any> {
-        return this.http.put<any>(`${this.apiUrl}/remove/${id}`, {});
+    removeAssignment(id: number, reason: string): Observable<any> {
+        return this.http.put<any>(`${this.apiUrl}/remove/${id}`, { reason });
     }
 }
