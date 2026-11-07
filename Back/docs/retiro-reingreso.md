@@ -5,7 +5,9 @@ El retiro cierra el servicio y las asignaciones de medidores. Conserva el socio,
 ## Regla de cierre acordada
 
 - Fecha efectiva: hoy, según la zona horaria de Ecuador. No se registran retiros o reingresos retroactivos desde esta pantalla.
-- Antes del retiro se debe registrar/verificar la **lectura final real del mes actual de cada medidor** en Lecturas.
+- Si faltan **más de 3 días** para terminar el mes, se permite cerrar con la lectura del **mes anterior**. Cuando faltan **3 días o menos**, se exige la lectura final del **mes actual**. Por ejemplo, en noviembre se usa octubre hasta el día 26; desde el 27 se exige noviembre. El cálculo contempla febrero, años bisiestos y enero.
+- Si un medidor ya tiene lectura del mes actual, se conserva para el cierre. Un medidor asignado este mes requiere su lectura de este mes; no se usa una lectura de una asignación anterior. No se aceptan lecturas ligadas a facturas anuladas.
+- La pantalla muestra el mes utilizado por cada medidor y lo guarda en la auditoría. El retiro tiene efecto hoy y conserva todos los cargos existentes. No crea, elimina ni vuelve a cobrar facturas por cambiar el mes de cierre.
 - La lectura genera el **básico mensual completo, sin prorrateo**, más el exceso según la tarifa del mes. Incluso una lectura sin consumo conserva el básico.
 - El retiro no cobra automáticamente: muestra la deuda para revisarla y permite cobrarla después.
 - Si la lectura del mes ya existe, revise que corresponda a la lectura final física. Una factura pagada no se altera; una corrección económica requiere el procedimiento autorizado de anulación y recobro existente.
@@ -33,7 +35,7 @@ En este equipo se aplicó a `erp_agua_restaurada`. Se compararon huellas SHA-256
 Usar una copia de pruebas y una cuenta administradora; los cobros de esta prueba son operaciones reales en la base donde se ejecuten.
 
 1. Crear un socio de prueba desde **Usuarios → Lista de Usuarios** y vincularle uno o dos medidores (consumo y riego). Registrar una deuda/convenio de prueba y una factura pendiente. Anotar el saldo y los números de documentos.
-2. En Usuarios, pulsar **Registrar retiro**. Escribir un motivo y pulsar **Continuar**. Si falta una lectura del mes, debe impedir confirmar y explicar qué falta.
+2. En Usuarios, pulsar **Registrar retiro**. Verificar el mes de cierre y la fecha desde la que se exige el mes actual. Escribir un motivo y pulsar **Continuar**. Si falta la lectura del mes indicado para algún medidor, debe impedir confirmar y explicar cuál falta. Al inicio de noviembre, con octubre completo, debe permitir continuar sin generar noviembre.
 3. Ir a **Lecturas**, registrar la lectura final de cada medidor y comprobar el básico completo. Volver a Registrar retiro. Revisar el saldo y las lecturas. Una cuota incluida en una factura no debe sumarse otra vez como deuda libre del convenio.
 4. Pulsar **Continuar**, marcar la aceptación y **Confirmar**. Si otra persona cambia un saldo o lectura entre revisión y confirmación, debe exigir revisar otra vez. El doble clic no debe registrar dos retiros.
 5. Abrir **Usuarios → Retirados / Reingreso**. Debe aparecer el socio con el mismo saldo. En Historial deben constar la fecha y el motivo. Sus asignaciones deben estar cerradas.

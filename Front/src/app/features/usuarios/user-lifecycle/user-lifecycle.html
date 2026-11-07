@@ -30,11 +30,16 @@
 
       <section *ngIf="action==='withdraw'" class="flex flex-col gap-3">
         <h3 class="font-semibold text-slate-800">Cierre de medidores</h3>
-        <p class="text-xs leading-relaxed" *ngIf="state.user.status">Revise la lectura final real de cada medidor. Se aplica el básico mensual completo, sin prorrateo.</p>
+        <div *ngIf="state.user.status && state.closure_policy" class="rounded-xl border border-blue-100 bg-blue-50/50 p-3 text-xs leading-relaxed">
+          <p class="font-semibold text-slate-800">Mes de cierre según la fecha: {{(state.closure_policy.closing_month + '-01') | date:'MMMM yyyy'}}</p>
+          <p class="mt-1" *ngIf="state.closure_policy.closing_month !== state.month">Puede cerrar con el mes anterior. El mes actual se exige desde el {{state.closure_policy.cutoff_date | date:'dd/MM/yyyy'}}, cuando faltan 3 días para terminarlo.</p>
+          <p class="mt-1" *ngIf="state.closure_policy.closing_month === state.month">Faltan {{state.closure_policy.days_remaining}} días para terminar el mes. Registre la lectura final del mes actual; corresponde el básico completo, sin prorrateo.</p>
+          <p class="mt-1">Las lecturas y cargos ya registrados se conservan. Un medidor asignado este mes requiere su primera lectura de cierre. El retiro no genera otro básico ni cobra automáticamente.</p>
+        </div>
         <p class="text-xs leading-relaxed" *ngIf="!state.user.status">Se cerrarán las asignaciones de este retiro antiguo. Su historial y deuda se conservan, sin generar consumos retroactivos.</p>
         <div *ngIf="state.meters.length" class="overflow-x-auto rounded-xl border border-slate-100">
-          <table class="w-full text-left text-xs"><thead class="bg-slate-50 text-slate-500"><tr><th class="px-3 py-3 font-semibold">Servicio / medidor</th><th class="px-3 py-3 font-semibold text-right">Lectura final</th><th class="px-3 py-3 font-semibold text-right">Importe</th></tr></thead>
-            <tbody><tr *ngFor="let meter of state.meters" class="border-t border-slate-100"><td class="px-3 py-3"><span class="capitalize font-semibold text-slate-700">{{meter.type}}</span><span class="block text-slate-400 mt-1">{{meter.code}}</span></td><td class="px-3 py-3 text-right">{{meter.final_reading ?? 'Sin lectura'}}</td><td class="px-3 py-3 text-right font-semibold whitespace-nowrap">{{meter.final_amount === null ? '—' : ('$' + (meter.final_amount | number:'1.2-2'))}}</td></tr></tbody>
+          <table class="w-full text-left text-xs"><thead class="bg-slate-50 text-slate-500"><tr><th class="px-3 py-3 font-semibold">Servicio / medidor</th><th class="px-3 py-3 font-semibold">Mes de cierre</th><th class="px-3 py-3 font-semibold text-right">Lectura registrada</th><th class="px-3 py-3 font-semibold text-right">Importe facturado</th></tr></thead>
+            <tbody><tr *ngFor="let meter of state.meters" class="border-t border-slate-100"><td class="px-3 py-3"><span class="capitalize font-semibold text-slate-700">{{meter.type}}</span><span class="block text-slate-400 mt-1">{{meter.code}}</span></td><td class="px-3 py-3"><span>{{(meter.closing_month + '-01') | date:'MMMM yyyy'}}</span><span *ngIf="meter.closure_reason==='current_reading'" class="block text-slate-400 mt-1">Lectura del mes ya registrada</span><span *ngIf="meter.closure_reason==='new_assignment'" class="block text-slate-400 mt-1">Asignado este mes</span></td><td class="px-3 py-3 text-right">{{meter.final_reading ?? 'Sin lectura'}}</td><td class="px-3 py-3 text-right font-semibold whitespace-nowrap">{{meter.final_amount === null ? '—' : ('$' + (meter.final_amount | number:'1.2-2'))}}</td></tr></tbody>
           </table>
         </div>
         <p *ngIf="!state.meters.length" class="text-xs text-slate-500">No tiene medidores activos para cerrar.</p>
@@ -63,6 +68,10 @@
     </ng-container>
 
     <section *ngIf="token" class="flex flex-col gap-4">
+      <div *ngIf="action==='withdraw' && state.user.status && state.meters.length" class="rounded-xl border border-slate-100 p-3 text-xs">
+        <p class="font-semibold text-slate-800 mb-2">Lecturas utilizadas para el cierre</p>
+        <p *ngFor="let meter of state.meters" class="py-1">{{meter.type}} · {{meter.code}} · {{(meter.closing_month + '-01') | date:'MMMM yyyy'}} · Lectura {{meter.final_reading}}</p>
+      </div>
       <div><h3 class="font-semibold text-slate-800">Todo listo para confirmar</h3><p class="text-xs leading-relaxed mt-2">{{action==='withdraw'?'Se cerrará el servicio y las asignaciones de los medidores. Los cargos pendientes seguirán disponibles en Cobros.':'El usuario volverá a la lista de activos. Después podrá asignar sus medidores.'}}</p></div>
       <div class="rounded-xl border border-slate-100 p-4"><p class="text-[10px] font-semibold text-slate-400 uppercase">Motivo registrado</p><p class="text-sm text-slate-700 mt-1 break-words">{{reason}}</p></div>
       <div class="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4">

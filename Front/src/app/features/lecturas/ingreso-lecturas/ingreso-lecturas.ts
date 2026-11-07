@@ -36,6 +36,10 @@ export class IngresoLecturas implements OnInit {
   private messageService = inject(MessageService);
   private cdr = inject(ChangeDetectorRef);
 
+  selectedYear = new Date().getFullYear();
+  availableYears: number[] = [];
+  private periodRequestVersion = 0;
+  private selectionVersion = 0;
   selectedMonth: string = '';
   availableMonths: { label: string, value: string }[] = [];
   showPeriodConfirm: boolean = false;
@@ -99,33 +103,36 @@ export class IngresoLecturas implements OnInit {
   generateAvailableMonths() {
     const now = new Date();
     const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth(); // 0-11
+    this.availableYears = Array.from(
+      { length: Math.max(1, currentYear - 2026 + 1) },
+      (_, index) => currentYear - index
+    );
+    const previousMonth = new Date(currentYear, now.getMonth() - 1, 1);
+    this.selectedYear = Math.max(2026, previousMonth.getFullYear());
+    this.selectedMonth = this.selectedYear + '-' + String(previousMonth.getMonth() + 1).padStart(2, '0');
+    if (previousMonth.getFullYear() < 2026) this.selectedMonth = '2026-01';
+    this.updateMonthOptions();
+    this.checkCurrentMonthSelection();
+  }
 
+  private updateMonthOptions() {
+    const now = new Date();
+    const monthCount = this.selectedYear === now.getFullYear() ? now.getMonth() + 1 : 12;
     const monthNames = [
       'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
       'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
     ];
+    this.availableMonths = Array.from({ length: monthCount }, (_, index) => ({
+      label: monthNames[index],
+      value: this.selectedYear + '-' + String(index + 1).padStart(2, '0')
+    }));
+    const month = Math.min(Number(this.selectedMonth.slice(5)) || 1, monthCount);
+    this.selectedMonth = this.availableMonths[month - 1].value;
+  }
 
-    this.availableMonths = [];
-    // Generar meses hasta el actual
-    for (let i = 0; i <= currentMonth; i++) {
-      const monthNum = (i + 1).toString().padStart(2, '0');
-      this.availableMonths.push({
-        label: `${monthNames[i]} ${currentYear}`,
-        value: `${currentYear}-${monthNum}`
-      });
-    }
-
-    // POR DEFECTO: Seleccionar el mes anterior (si existe en la lista)
-    // Si estamos en Enero (0), no hay mes anterior en el mismo año en esta lógica básica, 
-    // pero para YakuGest usualmente registrarán el mes cerrado.
-    if (this.availableMonths.length > 1) {
-      this.selectedMonth = this.availableMonths[this.availableMonths.length - 2].value;
-    } else {
-      this.selectedMonth = this.availableMonths[this.availableMonths.length - 1].value;
-    }
-
-    this.checkCurrentMonthSelection();
+  onYearChange() {
+    this.updateMonthOptions();
+    this.onMonthChange();
   }
 
   checkCurrentMonthSelection() {
@@ -135,6 +142,8 @@ export class IngresoLecturas implements OnInit {
   }
 
   onMonthChange() {
+    ++this.selectionVersion;
+    this.users = [];
     this.checkCurrentMonthSelection();
     this.selectedUser = null;
     this.selectedMeter = null;
@@ -149,11 +158,13 @@ export class IngresoLecturas implements OnInit {
 
   // Hacer ambas llamadas en PARALELO para reducir tiempo de carga
   loadUsersAndStatus() {
+    const requestVersion = ++this.periodRequestVersion;
     forkJoin({
       users: this.readingsService.getAssignmentStatus(),
       readings: this.readingsService.getReadingsByMonth(this.selectedMonth)
     }).subscribe({
       next: ({ users, readings }) => {
+        if (requestVersion !== this.periodRequestVersion) return;
         users.forEach(user => {
           user.meters.forEach(meter => {
             const hasReading = readings.find(r => r.meter_id === meter.meter_id);
@@ -164,12 +175,14 @@ export class IngresoLecturas implements OnInit {
         this.cdr.detectChanges();
       },
       error: (err) => {
+        if (requestVersion !== this.periodRequestVersion) return;
         console.error('Error cargando datos:', err);
       }
     });
   }
 
   onSelectUser(event: any) {
+    const selectionVersion = ++this.selectionVersion;
     this.selectedUser = event.value;
     this.selectedMeter = null;
     this.previousReadingData = null;
@@ -186,6 +199,7 @@ export class IngresoLecturas implements OnInit {
       if (requests.length > 0) {
         forkJoin(requests).subscribe({
           next: (results) => {
+            if (selectionVersion !== this.selectionVersion) return;
             results.forEach((data, index) => {
               if (data && this.selectedUser) {
                 const meterId = this.selectedUser.meters[index].meter_id;
@@ -202,6 +216,7 @@ export class IngresoLecturas implements OnInit {
 
   // Seleccionar medidor
   onSelectMeter(meter: ReadingStatus) {
+    const selectionVersion = ++this.selectionVersion;
     this.selectedMeter = meter;
     this.currentReading = null;
     this.currentReadingData = null;
@@ -214,6 +229,7 @@ export class IngresoLecturas implements OnInit {
     } else {
       this.readingsService.getLatestReading(meter.meter_id, this.selectedMonth).subscribe({
         next: (data) => {
+          if (selectionVersion !== this.selectionVersion) return;
           this.previousReadingData = data;
           this.cdr.detectChanges();
         }
@@ -223,6 +239,7 @@ export class IngresoLecturas implements OnInit {
     // 2. Traer la lectura ACTUAL (si existe) para edición
     this.readingsService.getCurrentReading(meter.meter_id, this.selectedMonth).subscribe({
       next: (current) => {
+        if (selectionVersion !== this.selectionVersion) return;
         this.currentReadingData = current;
         if (current) {
           this.currentReading = current.current_reading;
@@ -232,6 +249,7 @@ export class IngresoLecturas implements OnInit {
         this.cdr.detectChanges();
       },
       error: () => {
+        if (selectionVersion !== this.selectionVersion) return;
         this.currentReadingData = null;
         this.cdr.detectChanges();
       }

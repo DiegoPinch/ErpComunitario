@@ -37,6 +37,8 @@ async function main(){
   assert.equal((await db.query('SELECT * FROM user_service_periods'))[0].length,1);
   await require('../src/utils/databaseSchema').assertMembershipSchema(db);
   console.log('PASS migración repetible: alta importada una vez, retiro antiguo sin fecha inventada');
+  let lifecycleDate=date;
+  require('../src/utils/membership').today=()=>lifecycleDate;
   const lifecycle=require('../src/models/userLifecycleModel');
   const assignments=require('../src/models/meterHistoryModel');
   const readings=require('../src/models/readingsModel');
@@ -168,6 +170,32 @@ async function main(){
   await lifecycle.transition(legacy.insertId,'withdraw',{...input,token:preview.token},actor);
   assert.deepEqual(await financial(),legacyMoney);assert.equal((await lifecycle.getLifecycle(legacy.insertId)).meters.length,0);
   console.log('PASS meses sin servicio excluidos y retiro antiguo regularizado sin inventar consumos ni borrar deuda');
+  // Deterministic calendar boundary, using only the disposable QA database.
+  lifecycleDate=month+'-06';
+  const policy=require('../src/utils/withdrawalPolicy').withdrawalPolicy(lifecycleDate);
+  const [closingUser]=await db.query("INSERT INTO users(national_id,first_name,last_name,registration_date) VALUES ('QA00000004','CIERRE','ANTERIOR',?)",[policy.previous_month+'-01']);
+  const closingId=closingUser.insertId;
+  await db.query('INSERT INTO user_service_periods(user_id,start_date,start_reason,opened_by) VALUES (?,?,?,?)',[closingId,policy.previous_month+'-01','Alta QA',actor]);
+  const [closingMeter]=await db.query("INSERT INTO meters(code,type,initial_reading,installation_date) VALUES ('QA-CIERRE','consumo',0,?)",[policy.previous_month+'-01']);
+  await db.query('INSERT INTO meter_history(user_id,meter_id,assignment_date,assigned) VALUES (?,?,?,1)',[closingId,closingMeter.insertId,policy.previous_month+'-01']);
+  await assert.rejects(lifecycle.transition(closingId,'withdraw',input,actor,true),/lectura final/);
+  await readings.recordReadingWithSP({user_id:closingId,meter_id:closingMeter.insertId,month_year:policy.previous_month,current_reading:5});
+  preview=await lifecycle.transition(closingId,'withdraw',input,actor,true);
+  assert.equal(preview.meters[0].closing_month,policy.previous_month);
+  assert.equal(preview.meters[0].final_reading,5);
+  const beforeClosing=await financial();
+  lifecycleDate=policy.cutoff_date;
+  await assert.rejects(lifecycle.transition(closingId,'withdraw',{...input,token:preview.token},actor),/lectura final/);
+  lifecycleDate=month+'-06';
+  await lifecycle.transition(closingId,'withdraw',{...input,token:preview.token},actor);
+  assert.deepEqual(await financial(),beforeClosing);
+  const closedState=await lifecycle.getLifecycle(closingId);
+  assert.equal(closedState.user.status,0);
+  const audit=typeof closedState.history[0].after_json==='string'?JSON.parse(closedState.history[0].after_json):closedState.history[0].after_json;
+  assert.equal(audit.meter_closures[0].closing_month,policy.previous_month);
+  assert.equal(audit.closure_policy.cutoff_date,policy.cutoff_date);
+  lifecycleDate=date;
+  console.log('PASS cierre con mes anterior al inicio; límite de tres días exige mes actual; conserva cargos y audita el mes utilizado');
 }
 main().catch(e=>{console.error(e.stack);process.exitCode=1;}).finally(async()=>{
   if(db)await db.end();

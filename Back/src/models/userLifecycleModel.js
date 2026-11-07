@@ -2,25 +2,31 @@ const crypto=require('node:crypto');
 const pool=require('../config/db');
 const {fail,today,debtSummary}=require('../utils/membership');
 const {lockFinancialLedger,assertAccountingDateOpen}=require('../utils/periodLock');
+const {withdrawalPolicy,meterClosure}=require('../utils/withdrawalPolicy');
 
 async function detail(db,id) {
   const [[user]]=await db.query('SELECT user_id,national_id,first_name,last_name,status FROM users WHERE user_id=?',[id]);
   if(!user) throw fail('Socio no encontrado',404);
   const date=today(),month=date.slice(0,7);
+  const closure_policy=withdrawalPolicy(date);
   const [meters]=await db.query(`SELECT mh.history_id,mh.meter_id,mh.assignment_date,mh.opening_reading,m.code,m.type,
-    (SELECT r.current_reading FROM readings r WHERE r.meter_id=m.meter_id ORDER BY r.month_year DESC,r.reading_id DESC LIMIT 1) AS last_reading,
-    (SELECT r.current_reading FROM readings r JOIN invoices i ON i.invoice_id=r.invoice_id WHERE r.meter_id=m.meter_id AND r.month_year=? AND i.user_id=mh.user_id LIMIT 1) AS final_reading,
-    (SELECT r.amount FROM readings r JOIN invoices i ON i.invoice_id=r.invoice_id WHERE r.meter_id=m.meter_id AND r.month_year=? AND i.user_id=mh.user_id LIMIT 1) AS final_amount
-    FROM meter_history mh JOIN meters m ON m.meter_id=mh.meter_id WHERE mh.user_id=? AND mh.assigned=1 ORDER BY mh.history_id`,[month,month,id]);
+    DATE_FORMAT(mh.assignment_date,'%Y-%m') AS assignment_month,
+    (SELECT r.current_reading FROM readings r WHERE r.meter_id=m.meter_id ORDER BY r.month_year DESC,r.reading_id DESC LIMIT 1) AS last_reading
+    FROM meter_history mh JOIN meters m ON m.meter_id=mh.meter_id WHERE mh.user_id=? AND mh.assigned=1 ORDER BY mh.history_id`,[id]);
+  const [readings]=await db.query(`SELECT r.reading_id,r.meter_id,r.month_year,r.current_reading,r.amount
+    FROM readings r JOIN invoices i ON i.invoice_id=r.invoice_id
+    WHERE i.user_id=? AND i.status<>'cancelled' AND r.month_year IN (?,?) ORDER BY r.reading_id DESC`,
+    [id,closure_policy.previous_month,month]);
+  for(const meter of meters) Object.assign(meter,meterClosure(closure_policy,meter,readings));
   const debt=await debtSummary(db,id);
   const advance_balance=await require('./advancesModel').balance(db,id);
   const [periods]=await db.query('SELECT * FROM user_service_periods WHERE user_id=? ORDER BY period_id DESC',[id]);
   const [history]=await db.query(`SELECT audit_id,action,reason,after_json,occurred_at FROM financial_audit_log
     WHERE entity_type='user' AND entity_id=? AND action IN ('USER_WITHDRAWN','USER_REJOINED') ORDER BY audit_id DESC`,[id]);
   const blockers=[];
-  if(user.status && meters.some(m=>m.final_reading===null)) blockers.push('Registre la lectura final del mes actual para cada medidor en Lecturas antes de confirmar el retiro.');
+  if(user.status) for(const meter of meters.filter(m=>m.final_reading===null)) blockers.push(`Registre la lectura final de ${meter.closing_month} para ${meter.type} (${meter.code}) antes de confirmar el retiro.`);
   if(debt.invoices.some(i=>i.invoice_type==='water' && i.billing_month>month)) blockers.push('Hay facturas de agua de meses futuros. Revise esos cargos antes del retiro.');
-  return {user,date,month,meters,debt,advance_balance,periods,history,blockers};
+  return {user,date,month,closure_policy,meters,debt,advance_balance,periods,history,blockers};
 }
 const getLifecycle=async id=>{
   const db=await pool.getConnection();
@@ -56,7 +62,8 @@ async function transition(id,action,request,actor,preview=false) {
     }
     await db.query(`INSERT INTO financial_audit_log(system_user_id,action,entity_type,entity_id,reason,before_json,after_json)
       VALUES (?,?,'user',?,?,?,?)`,[actor,action==='withdraw'?'USER_WITHDRAWN':'USER_REJOINED',id,reason,
-      JSON.stringify({status:state.user.status,meters:state.meters}),JSON.stringify({date:state.date,status:action==='rejoin',debt:state.debt,meters_closed:action==='withdraw'?state.meters.length:0})]);
+      JSON.stringify({status:state.user.status,meters:state.meters}),JSON.stringify({date:state.date,status:action==='rejoin',debt:state.debt,meters_closed:action==='withdraw'?state.meters.length:0,
+        ...(action==='withdraw'?{closure_policy:state.closure_policy,meter_closures:state.meters}: {})})]);
     await db.commit();return {user_id:Number(id),status:action==='rejoin',date:state.date,debt:state.debt.total};
   }catch(e){await db.rollback();throw e;}finally{db.release();}
 }

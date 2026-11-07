@@ -53,7 +53,7 @@ export class ReporteGeneral implements OnInit {
   countReason = '';
   savingCount = false;
   collectionYear = new Date().getFullYear();
-  collectionYears = Array.from({length: 8}, (_, index) => new Date().getFullYear() - 5 + index);
+  collectionYears = Array.from({length: Math.max(1, this.collectionYear - 2026 + 1)}, (_, index) => 2026 + index);
   collectionDays: any[] = [];
   loadingCollectionDays = false;
   selectedCollectionDay: any = null;
