@@ -44,6 +44,7 @@ async function transition(id,action,request,actor,preview=false) {
     await db.beginTransaction();await lockFinancialLedger(db);
     const state=await detail(db,id);
     if(action==='rejoin' && state.user.status) throw fail('El socio ya está activo. Actualice el listado.');
+    if(action==='rejoin' && !state.user.national_id) throw fail('Complete la identificación de esta persona antes de activar su servicio.');
     if(action==='withdraw' && !state.user.status && !state.meters.length) throw fail('El retiro ya está registrado. Actualice el listado.');
     if(action==='withdraw' && state.user.status && state.blockers.length) throw fail(state.blockers.join(' '));
     if(action==='rejoin' && state.meters.length) throw fail('El socio retirado conserva asignaciones antiguas. Regularice primero su retiro para no reactivar medidores por accidente.');

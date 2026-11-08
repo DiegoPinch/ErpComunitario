@@ -9,7 +9,7 @@ const PORT = process.env.PORT || 3000;
 // Probar la conexión al pool antes de iniciar el servidor
 pool.getConnection()
   .then(async (connection) => {
-    try { await assertAccountingSchema(connection);await assertMembershipSchema(connection);await assertAttendanceLateSchema(connection);await require('./utils/databaseSchema').assertAdvancesSchema(connection); }
+    try { await assertAccountingSchema(connection);await assertMembershipSchema(connection);await assertAttendanceLateSchema(connection);await require('./utils/databaseSchema').assertAdvancesSchema(connection);await require('./utils/databaseSchema').assertHistoricalDebtorsSchema(connection); }
     finally { connection.release(); }
     console.log('Conexión y estructura contable verificadas');
     app.listen(PORT, () => {

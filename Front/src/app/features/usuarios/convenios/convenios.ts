@@ -8,12 +8,12 @@ import { MessageService } from 'primeng/api';
 import { ConfirmService } from '../../../shared/components/confirm-dialog/confirm.service';
 import { PaymentAgreementsService, PaymentAgreement } from '../../../core/services/payment-agreements';
 import { BankAccountsService, BankAccount } from '../../../core/services/bank-accounts.service';
-import { UserService } from '../../../core/services/user.service';
 import { CustomTable } from '../../../shared/components/tables/custom-table/custom-table';
 import { TableAction } from '../../../shared/components/tables/custom-table/table-action.model';
 
 import { DialogModule } from 'primeng/dialog';
 import { ButtonModule } from 'primeng/button';
+import { Router } from '@angular/router';
 
 @Component({
   selector: 'app-convenios',
@@ -30,6 +30,9 @@ export class Convenios implements OnInit {
   actions: TableAction[] = [];
   
   showForm = false;
+  historicalMode = false;
+  private historicalRequestKey = '';
+  private historicalRequestBody = '';
 
   onDebtAmountFocus(event: Event) {
     const input = event.target as HTMLInputElement;
@@ -59,14 +62,19 @@ export class Convenios implements OnInit {
   constructor(
     private agreementsService: PaymentAgreementsService,
     private bankAccountService: BankAccountsService,
-    private userService: UserService,
     private fb: FormBuilder,
     private confirmService: ConfirmService,
     private messageService: MessageService,
+    private router: Router,
     private cdr: ChangeDetectorRef
   ) {
     this.form = this.fb.group({
       user_id: ['', Validators.required],
+      first_name: [''],
+      last_name: [''],
+      national_id: ['', Validators.pattern(/^\d{10}$/)],
+      reference: ['', Validators.maxLength(255)],
+      start_month: [''],
       description: ['', Validators.required],
       total_amount: ['', [Validators.required, Validators.min(0.01)]]
     });
@@ -107,6 +115,11 @@ export class Convenios implements OnInit {
 
     this.actions = [
       {
+        icon: 'pi pi-wallet',
+        tooltip: 'Ver en Cobros / Facturas',
+        command: (row: any) => this.router.navigate(['/layout/facturas'], {queryParams: {user_id: row.user_id}})
+      },
+      {
         icon: 'pi pi-money-bill',
         tooltip: 'Abonar',
         styleClass: 'p-button-success',
@@ -135,31 +148,62 @@ export class Convenios implements OnInit {
   }
 
   loadUsers() {
-    this.userService.getUsers().subscribe(data => {
+    this.agreementsService.getDebtors().subscribe(data => {
       this.users = data.map(user => ({
         ...user,
-        display_name: `${user.last_name} ${user.first_name}`
+        display_name: `${user.last_name} ${user.first_name} · ${user.national_id || user.debtor_code} · ${user.status ? 'Activo' : user.is_historical_debtor ? 'Histórico sin servicio' : 'Retirado'}`
       }));
+      this.cdr.markForCheck();
     });
   }
 
   openCreateModal() {
     if (this.isCreating) return;
     this.form.reset({ user_id: '', description: '', total_amount: '' });
+    this.setHistoricalMode(false);
+    this.historicalRequestKey = '';
+    this.historicalRequestBody = '';
+    this.loadUsers();
     this.createError = '';
     this.showForm = true;
+  }
+
+  setHistoricalMode(value: boolean) {
+    if (this.isCreating) return;
+    this.historicalMode = value;
+    this.form.get('user_id')!.setValidators(value ? [] : [Validators.required]);
+    for (const field of ['first_name', 'last_name']) {
+      this.form.get(field)!.setValidators(value ? [Validators.required, Validators.maxLength(100)] : []);
+      this.form.get(field)!.updateValueAndValidity();
+    }
+    this.form.get('national_id')!.setValidators(value ? [Validators.pattern(/^\d{10}$/)] : []);
+    this.form.get('national_id')!.updateValueAndValidity();
+    this.form.get('user_id')!.updateValueAndValidity();
+    this.createError = '';
   }
 
   onSubmit() {
     if (this.form.invalid || this.isCreating) return;
     this.isCreating = true;
     this.createError = '';
-    this.agreementsService.create(this.form.value).subscribe({
-      next: () => {
+    const data = this.form.value;
+    const serialized = JSON.stringify(data);
+    if (serialized !== this.historicalRequestBody || !this.historicalRequestKey) {
+      this.historicalRequestBody = serialized;
+      this.historicalRequestKey = crypto.randomUUID();
+    }
+    const request = this.historicalMode
+      ? this.agreementsService.createHistoricalDebt({...data, idempotency_key: this.historicalRequestKey})
+      : this.agreementsService.create(data);
+    request.subscribe({
+      next: result => {
         this.isCreating = false;
         this.showForm = false;
         this.form.reset();
         this.loadAgreements();
+        this.loadUsers();
+        this.notify('success', result.debtor_code ? `Deuda registrada. Código de la persona: ${result.debtor_code}. Disponible en Cobros.` : 'Deuda registrada y disponible en Cobros.');
+        this.cdr.markForCheck();
       },
       error: err => {
         this.isCreating = false;

@@ -79,7 +79,8 @@ const readCollectionReceipt = async (connection, collectionId, useSnapshot = tru
   }
   const receipt = {
     version:1, collection_id:id, customer:snapshot?.customer ?? header.customer,
-    national_id:snapshot?.national_id ?? header.national_id, payment_date:header.payment_date,
+    national_id:snapshot ? snapshot.national_id : header.national_id,
+    debtor_code:snapshot?.debtor_code || (!header.national_id ? 'DH-'+header.user_id : null), payment_date:header.payment_date,
     payment_method:header.payment_method, bank_name:snapshot?.bank_name ?? header.bank_name,
     account_number:snapshot?.account_number ?? header.account_number, reference_number:header.reference_number,
     total_due:money(header.total_due), amount_tendered:money(header.amount_tendered),

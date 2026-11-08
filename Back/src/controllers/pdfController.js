@@ -236,7 +236,7 @@ const generateDebtReceiptPdf = async (req, res) => {
         const pageHeight = 300; // Ajustado para ser más corto que una factura regular
 
         const doc = new PDFDocument({ margin: 10, size: [ticketWidth, pageHeight] });
-        const filename = `ticket_abono_${data.national_id}_${Date.now()}.pdf`;
+        const filename = `ticket_abono_${data.national_id || ('DH-' + data.user_id)}_${Date.now()}.pdf`;
         res.setHeader('Content-disposition', `inline; filename="${filename}"`);
         res.setHeader('Content-type', 'application/pdf');
         doc.pipe(res);
@@ -262,10 +262,11 @@ const generateDebtReceiptPdf = async (req, res) => {
             doc.moveDown(0.1);
         };
 
-        const maskedID = data.national_id.slice(-4).padStart(data.national_id.length, 'x');
+        const document = String(data.national_id || '');
+        const maskedID = document ? document.slice(-4).padStart(document.length, 'x') : `DH-${data.user_id}`;
         drawHeaderLine('FECHA:', new Date(data.payment_date).toLocaleString());
         drawHeaderLine('CLIENTE:', `${data.first_name} ${data.last_name}`);
-        drawHeaderLine('CI/RUC:', maskedID);
+        drawHeaderLine(document ? 'CI/RUC:' : 'REGISTRO:', maskedID);
         doc.moveDown(0.4);
 
         doc.moveTo(10, doc.y).lineTo(ticketWidth - 10, doc.y).dash(1, { space: 1 }).stroke('#000');

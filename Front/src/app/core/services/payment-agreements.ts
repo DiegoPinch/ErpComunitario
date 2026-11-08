@@ -34,6 +34,14 @@ export class PaymentAgreementsService {
     return this.http.get<PaymentAgreement[]>(this.apiUrl);
   }
 
+  getDebtors(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/debtors`);
+  }
+
+  createHistoricalDebt(data: any): Observable<any> {
+    return this.http.post(`${this.apiUrl}/historical`, data);
+  }
+
   getByUser(userId: number): Observable<PaymentAgreement[]> {
     return this.http.get<PaymentAgreement[]>(`${this.apiUrl}/user/${userId}`);
   }

@@ -136,6 +136,7 @@ const getDebtPaymentReceiptData = async (paymentId) => {
             pa.description,
             pa.total_amount,
             pa.remaining_amount,
+            pa.user_id,
             u.first_name,
             u.last_name,
             u.national_id

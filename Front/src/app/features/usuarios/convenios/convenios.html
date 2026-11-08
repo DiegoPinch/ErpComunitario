@@ -15,9 +15,14 @@
         [style]="{width: '600px', maxWidth: '95vw'}" styleClass="custom-dialog"
         [draggable]="false" [resizable]="false" [closable]="!isCreating" [closeOnEscape]="!isCreating">
         <form [formGroup]="form" (ngSubmit)="onSubmit()">
+            <div class="flex gap-2 mb-4 rounded-lg bg-slate-100 p-1" role="group" aria-label="Tipo de persona">
+                <button type="button" (click)="setHistoricalMode(false)" [disabled]="isCreating" [attr.aria-pressed]="!historicalMode" class="flex-1 rounded-md px-3 py-2 text-sm font-semibold" [ngClass]="!historicalMode ? 'bg-white text-primary shadow-sm' : 'text-slate-500'">Persona registrada</button>
+                <button type="button" (click)="setHistoricalMode(true)" [disabled]="isCreating" [attr.aria-pressed]="historicalMode" class="flex-1 rounded-md px-3 py-2 text-sm font-semibold" [ngClass]="historicalMode ? 'bg-white text-primary shadow-sm' : 'text-slate-500'"><i class="pi pi-user-plus mr-1"></i> Deudor histórico nuevo</button>
+            </div>
+            <p *ngIf="historicalMode" class="mb-4 rounded-lg bg-blue-50 p-3 text-xs text-slate-600">Para personas que ya salieron de la junta y aún deben. Se crea una ficha sin servicio, identificada con un código interno. Puede dejar la cédula vacía. Revise primero si la persona ya está registrada.</p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                <div class="col-span-1 md:col-span-2">
-                    <label class="block text-slate-500 text-xs font-semibold mb-2">Usuario (Cliente) <span class="text-red-500">*</span></label>
+                <div *ngIf="!historicalMode" class="col-span-1 md:col-span-2">
+                    <label class="block text-slate-500 text-xs font-semibold mb-2">Persona activa, retirada o deudor histórico <span class="text-red-500">*</span></label>
                     <p-select formControlName="user_id" [options]="users"
                         optionLabel="display_name" optionValue="user_id"
                         [filter]="true" filterBy="display_name" [showClear]="true"
@@ -26,9 +31,20 @@
                         appendTo="body" styleClass="w-full" [style]="{width: '100%'}">
                     </p-select>
                 </div>
+                <ng-container *ngIf="historicalMode">
+                    <div><label for="debtor-first" class="block text-slate-500 text-xs font-semibold mb-2">Nombres *</label><input id="debtor-first" formControlName="first_name" maxlength="100" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
+                    <div><label for="debtor-last" class="block text-slate-500 text-xs font-semibold mb-2">Apellidos *</label><input id="debtor-last" formControlName="last_name" maxlength="100" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
+                    <div><label for="debtor-document" class="block text-slate-500 text-xs font-semibold mb-2">Cédula (opcional)</label><input id="debtor-document" formControlName="national_id" maxlength="10" inputmode="numeric" placeholder="Déjela vacía si no la conoce" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><p *ngIf="form.get('national_id')?.invalid" class="mt-1 text-xs text-red-600">Ingrese 10 dígitos o deje el campo vacío.</p></div>
+                    <div><label for="debtor-reference" class="block text-slate-500 text-xs font-semibold mb-2">Referencia del respaldo (opcional)</label><input id="debtor-reference" formControlName="reference" maxlength="255" placeholder="Cuaderno, página, acta…" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
+                </ng-container>
                 <div class="col-span-1 md:col-span-2">
                     <label class="block text-slate-500 text-xs font-semibold mb-2">Concepto / Descripción (Ej: Deuda Histórica, Instalación) <span class="text-red-500">*</span></label>
                     <input formControlName="description" type="text" class="w-full px-3 py-2 text-sm text-slate-700 bg-white border border-slate-300 focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-all">
+                </div>
+                <div>
+                    <label for="debt-period" class="block text-slate-500 text-xs font-semibold mb-2">Mes de origen (opcional)</label>
+                    <input id="debt-period" type="month" formControlName="start_month" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mb-3">
+                    <small class="text-slate-500">Admite deudas anteriores a 2026.</small>
                 </div>
                 <div>
                     <label class="block text-slate-500 text-xs font-semibold mb-2">Monto Total de la Deuda ($) <span class="text-red-500">*</span></label>
@@ -40,6 +56,7 @@
                     <p *ngIf="form.get('total_amount')?.touched && form.get('total_amount')?.invalid" class="text-xs text-red-600 mt-2">Ingrese un monto desde $0.01.</p>
                 </div>
             </div>
+            <p class="text-xs text-slate-500">El saldo se suma a Cuentas por cobrar. El ingreso a caja se registra cuando se cobra.</p>
             
             <p *ngIf="createError" role="alert" class="text-sm text-red-700 mb-3">{{ createError }}</p>
             <div class="flex justify-end gap-3 pt-4 mt-4">

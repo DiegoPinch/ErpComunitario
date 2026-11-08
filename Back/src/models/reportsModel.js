@@ -466,7 +466,7 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
 
     // 4. Accounts Receivable (Cuentas por Cobrar Desglosadas filtradas hasta el fin de periodo)
     // Filtramos para que solo incluya las deudas emitidas hasta el mes del fin de periodo (endDate)
-    const receivables = await require('./receivablesModel').getReceivables(endDate);
+    const receivables = periodSnapshot?.receivables ?? await require('./receivablesModel').getReceivables(endDate);
     const accountsReceivableDetails = {
         pendingInvoices: Number(periodSnapshot?.pending_invoices ??
             receivables.filter(r => r.invoice_id).reduce((s,r) => s + Number(r.total_debt), 0)),
@@ -479,6 +479,7 @@ const getComprehensiveReport = async (startDate, endDate, periodSnapshot = null)
         bankAccounts,
         incomes,
         expenses,
+        receivables,
         advanceBalances:periodSnapshot?.advance_balances || await require('./advancesModel').balancesAt(pool,endDate),
         accountsReceivableDetails
     };

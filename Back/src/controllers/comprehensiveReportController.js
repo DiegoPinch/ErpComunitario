@@ -102,10 +102,12 @@ const getComprehensivePdf = async (req, res, next) => {
             } else {
                 resolvedStartDate = '1970-01-01 00:00:00'; // Fallback if no periods exist
             }
-            // Use current time as end date
+            // Expenses store a DATE, while receipts store a DATETIME. Use the complete
+            // accounting day for both, including already posted receipts whose time is
+            // later than the server clock (e.g. after a clock correction or restore).
             const now = new Date();
-            resolvedEndDate = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
-            periodTitle = 'Corte Actual (En curso)';
+            resolvedEndDate = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} 23:59:59`;
+            periodTitle = 'Corte actual (hasta hoy, día completo)';
             
             const [adminRow] = await pool.query("SELECT name, administration_id FROM administrations WHERE status = 'active' LIMIT 1");
             if (adminRow.length > 0) {
@@ -277,6 +279,15 @@ const getComprehensivePdf = async (req, res, next) => {
         // Validar antes de enviar cabeceras o bytes del PDF.
         assertConceptTotals(balances, incomeConceptTotals, expenseCategoryTotals);
         const incomeAnnexes = buildIncomeAnnexes(incomes, balances.global.incomes);
+        // Use the same rows as the summary. Saved closes must retain their original snapshot.
+        const receivableRows = periodData ? periodSnapshot?.receivables : data.receivables;
+        const cents = value => Math.round(Number(value || 0) * 100);
+        const agreementsTotal = accountsReceivableDetails.pendingAgreements.reduce((sum, row) => sum + cents(row.total), 0) / 100;
+        const totalReceivables = (cents(accountsReceivableDetails.pendingInvoices) + cents(agreementsTotal)) / 100;
+        if (Array.isArray(receivableRows) &&
+            receivableRows.reduce((sum, row) => sum + cents(row.total_debt), 0) !== cents(totalReceivables)) {
+            throw new Error('No se puede emitir el integral: el detalle de cuentas por cobrar no concilia con el resumen');
+        }
 
         // --- Generar PDF ---
         const doc = new PDFDocument({ margin: 30, size: 'A4', bufferPages: true });
@@ -325,7 +336,10 @@ const getComprehensivePdf = async (req, res, next) => {
             });
             const rowH = Math.max(22, ...cells.map((cell, index) =>
                 doc.heightOfString(cell, { width: summaryColumns[index].width - 10 }) + 10));
-            if (currentY + rowH > 750) { doc.addPage(); currentY = 40; }
+            if (currentY + rowH > 750) {
+                doc.addPage(); currentY = 40;
+                if (!isHeader) drawSummaryRow('', null, true);
+            }
             if (isHeader) doc.rect(30, currentY, 535, rowH).fill('#3b82f6');
             else if (isBold) doc.rect(30, currentY, 535, rowH).fill('#e2e8f0');
             else doc.rect(30, currentY, 535, rowH).stroke('#e2e8f0');
@@ -349,6 +363,7 @@ const getComprehensivePdf = async (req, res, next) => {
         Object.values(balances.accounts).forEach(account => drawSummaryRow(account.name, account));
         drawSummaryRow('TOTAL CAJA + BANCOS', balances.global, false, true);
 
+        if (currentY + 65 > 760) { doc.addPage(); currentY = 40; }
         doc.font('Helvetica').fontSize(8).fillColor('#475569');
         doc.text('Los resúmenes inferiores desglosan los INGRESOS y EGRESOS del TOTAL CAJA + BANCOS.',
             30, currentY + 8, { width: 535 });
@@ -359,6 +374,7 @@ const getComprehensivePdf = async (req, res, next) => {
 
         if (periodData) {
             let auditY = currentY + 15;
+            if (auditY + 60 > 760) { doc.addPage(); auditY = 40; }
             doc.rect(30, auditY, 535, 50).stroke('#cbd5e1').lineWidth(1);
 
             // Título de Auditoría de Caja
@@ -389,136 +405,66 @@ const getComprehensivePdf = async (req, res, next) => {
             doc.moveDown(2);
         }
 
-        // Función para dibujar una tabla de resumen simple (solo dos columnas: Concepto y Monto)
-        const drawConceptSummaryTable = (title, dataMap, isIncome) => {
-            // Check page space
-            if (doc.y > 680) {
-                doc.addPage();
-                currentY = 40;
-            } else {
-                currentY = doc.y;
-            }
-
-            const total = Object.values(dataMap).reduce((acc, val) => acc + val, 0);
-
-            doc.rect(30, currentY, 260, 18).fill(isIncome ? '#10b981' : '#ef4444');
-            doc.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold').text(title, 40, currentY + 5, { width: 240 });
-            currentY += 18;
-
-            let isPair = false;
-            for (const [concept, amount] of Object.entries(dataMap)) {
-                if (doc.y > 780) {
-                    doc.addPage();
-                    currentY = 40;
-                }
-                if (isPair) doc.rect(30, currentY, 260, 16).fill('#f8fafc');
-                else doc.rect(30, currentY, 260, 16).fill('#ffffff');
-                doc.stroke('#e2e8f0');
-                
-                doc.fillColor('#1e293b').fontSize(8).font('Helvetica');
-                doc.text(concept, 35, currentY + 4, { width: 160 });
-                doc.text(formatCurrency(amount), 200, currentY + 4, { width: 85, align: 'right' });
-                currentY += 16;
-                isPair = !isPair;
-            }
-
-            // Total row
-            doc.rect(30, currentY, 260, 16).fill('#e2e8f0');
-            doc.fillColor('#1e293b').font('Helvetica-Bold');
-            doc.text('TOTAL', 35, currentY + 4, { width: 160 });
-            doc.fillColor(isIncome ? '#059669' : '#dc2626');
-            doc.text(formatCurrency(total), 200, currentY + 4, { width: 85, align: 'right' });
-            currentY += 25; // Add spacing below the table
-        };
-
-        // Draw the two tables side by side or sequentially
-        const startYConcepts = doc.y;
-        
-        // Draw Incomes on the left
-        let maxLeftY = 0;
-        doc.y = startYConcepts;
-        drawConceptSummaryTable('INGRESOS POR CONCEPTO - CAJA + BANCOS', incomeConceptTotals, true);
-        maxLeftY = currentY;
-
-        // Draw Expenses on the right
-        currentY = startYConcepts;
-        
-        const drawRightConceptSummaryTable = (title, dataMap, isIncome) => {
-            const rightX = 305;
-            const total = Object.values(dataMap).reduce((acc, val) => acc + val, 0);
-
-            doc.rect(rightX, currentY, 260, 18).fill(isIncome ? '#10b981' : '#ef4444');
-            doc.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold').text(title, rightX + 10, currentY + 5, { width: 240 });
-            currentY += 18;
-
-            let isPair = false;
-            for (const [concept, amount] of Object.entries(dataMap)) {
-                if (isPair) doc.rect(rightX, currentY, 260, 16).fill('#f8fafc');
-                else doc.rect(rightX, currentY, 260, 16).fill('#ffffff');
-                doc.stroke('#e2e8f0');
-                
-                doc.fillColor('#1e293b').fontSize(8).font('Helvetica');
-                doc.text(concept, rightX + 5, currentY + 4, { width: 160 });
-                doc.text(formatCurrency(amount), rightX + 170, currentY + 4, { width: 85, align: 'right' });
-                currentY += 16;
-                isPair = !isPair;
-            }
-
-            // Total row
-            doc.rect(rightX, currentY, 260, 16).fill('#e2e8f0');
-            doc.fillColor('#1e293b').font('Helvetica-Bold');
-            doc.text('TOTAL', rightX + 5, currentY + 4, { width: 160 });
-            doc.fillColor(isIncome ? '#059669' : '#dc2626');
-            doc.text(formatCurrency(total), rightX + 170, currentY + 4, { width: 85, align: 'right' });
-            currentY += 25;
-        };
-
-        drawRightConceptSummaryTable('EGRESOS POR CATEGORÍA - CAJA + BANCOS', expenseCategoryTotals, false);
-        
-        // Reset Y to the max of both sides
-        doc.y = Math.max(maxLeftY, currentY);
-        doc.moveDown(1.5);
-
-        // --- Sección de Cuentas por Cobrar (Cartera Vencida Desglosada) ---
+        // Both columns advance together, measuring wrapped labels before a page break.
+        const conceptTables = [
+            { x:30, title:'INGRESOS POR CONCEPTO', color:'#059669', entries:Object.entries(incomeConceptTotals), total:balances.global.incomes },
+            { x:305, title:'EGRESOS POR CATEGORÍA', color:'#dc2626', entries:Object.entries(expenseCategoryTotals), total:balances.global.expenses }
+        ];
         currentY = doc.y;
-        if (currentY > 650) {
-            doc.addPage();
-            currentY = 40;
+        const conceptHeader = () => {
+            for (const table of conceptTables) {
+                doc.rect(table.x,currentY,260,22).fill(table.color);
+                doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff')
+                    .text(table.title,table.x+8,currentY+7,{width:244});
+            }
+            currentY += 22;
+        };
+        if (currentY + 65 > 760) { doc.addPage(); currentY=40; }
+        conceptHeader();
+        const conceptCount = Math.max(...conceptTables.map(table => table.entries.length));
+        for (let index=0; index<=conceptCount; index++) {
+            const isTotal = index===conceptCount;
+            doc.font(isTotal?'Helvetica-Bold':'Helvetica').fontSize(8);
+            const height = Math.max(22,...conceptTables.map(table =>
+                doc.heightOfString(isTotal?'TOTAL':String(table.entries[index]?.[0] || ''),{width:160})+12));
+            if (currentY+height>760) { doc.addPage(); currentY=40; conceptHeader(); }
+            for (const table of conceptTables) {
+                const entry = isTotal?['TOTAL',table.total]:table.entries[index];
+                if (!entry) continue;
+                doc.rect(table.x,currentY,260,height).fill(isTotal?'#e2e8f0':index%2?'#f8fafc':'#ffffff');
+                doc.font(isTotal?'Helvetica-Bold':'Helvetica').fontSize(8).fillColor('#1e293b')
+                    .text(entry[0],table.x+5,currentY+6,{width:160});
+                doc.fillColor(isTotal?table.color:'#1e293b')
+                    .text(formatCurrency(entry[1]),table.x+170,currentY+6,{width:85,align:'right'});
+            }
+            currentY+=height;
         }
-
-        doc.rect(30, currentY, 535, 18).fill('#b45309'); // Color marrón/naranja
-        doc.fillColor('#ffffff').fontSize(9).font('Helvetica-Bold').text('RESUMEN DE CUENTAS POR COBRAR AL CORTE', 40, currentY + 5);
         currentY += 18;
 
-        const drawReceivableRow = (label, amount, isTotal = false) => {
-            doc.rect(30, currentY, 535, 16).stroke('#e2e8f0');
-            if (isTotal) doc.rect(30, currentY, 535, 16).fill('#fffbeb');
-            doc.fillColor('#1e293b').fontSize(8).font(isTotal ? 'Helvetica-Bold' : 'Helvetica').text(label, 40, currentY + 4);
-            doc.fillColor(isTotal ? '#b45309' : '#1e293b').text(formatCurrency(amount), 440, currentY + 4, { width: 110, align: 'right' });
-            currentY += 16;
+        // Keep the cover readable; every individual balance is listed in annex 4.
+        if (currentY+120>760) { doc.addPage(); currentY=40; }
+        doc.rect(30,currentY,535,22).fill('#b45309');
+        doc.fillColor('#ffffff').fontSize(9).font('Helvetica-Bold')
+            .text('CUENTAS POR COBRAR AL CORTE',40,currentY+7,{width:515});
+        currentY+=22;
+        const drawReceivableRow = (label,amount,isTotal=false) => {
+            doc.rect(30,currentY,535,22).fill(isTotal?'#fffbeb':'#f8fafc');
+            doc.font(isTotal?'Helvetica-Bold':'Helvetica').fontSize(8).fillColor('#1e293b')
+                .text(label,40,currentY+7,{width:385});
+            doc.fillColor(isTotal?'#b45309':'#1e293b')
+                .text(formatCurrency(amount),440,currentY+7,{width:110,align:'right'});
+            currentY+=22;
         };
-
-        // Facturas pendientes
-        drawReceivableRow('Facturas de Agua por Cobrar (Consumo/Multas/Rubros)', accountsReceivableDetails.pendingInvoices);
-
-        // Convenios pendientes por concepto
-        let agreementsTotal = 0;
-        const pendingByConcept = new Map();
-        const conceptName = value => normalizeIncomeKey(String(value || 'Otros').trim().replace(/\s+/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
-        accountsReceivableDetails.pendingAgreements.forEach(arg => {
-            const amt = parseFloat(arg.total) || 0;
-            agreementsTotal += amt;
-            const normName = conceptName(arg.description);
-            pendingByConcept.set(normName, (pendingByConcept.get(normName) || 0) + amt);
-        });
-        for (const [concept, amount] of pendingByConcept) drawReceivableRow(`${concept} por cobrar`, amount);
-
-        const totalReceivables = Number(accountsReceivableDetails.pendingInvoices) + agreementsTotal;
-        drawReceivableRow('TOTAL DE CUENTAS POR COBRAR (DEUDA VIVA)', totalReceivables, true);
-        
-        doc.y = currentY + 15;
+        drawReceivableRow('Facturas pendientes (consumo, multas y rubros)',accountsReceivableDetails.pendingInvoices);
+        drawReceivableRow('Deudas y convenios pendientes sin facturar',agreementsTotal);
+        drawReceivableRow('TOTAL DE CUENTAS POR COBRAR',totalReceivables,true);
+        doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(
+            'Incluye socios activos, retirados y deudores históricos. Detalle por persona en el anexo 4.',
+            30,currentY+7,{width:535});
+        doc.y+=15;
         let ySign = doc.y;
-        if (ySign > 680) {
+        const signaturesHeight = boardMembers.some(bm => bm.role.toLowerCase().includes('secre')) ? 200 : 105;
+        if (ySign + signaturesHeight > 760) {
             doc.addPage();
             ySign = 50;
         }
@@ -555,7 +501,7 @@ const getComprehensivePdf = async (req, res, next) => {
         // Si hay secretaria, podemos ponerla en el centro más abajo
         if (secretary) {
             ySign += 95;
-            if (ySign > 720) {
+            if (ySign + 100 > 760) {
                 doc.addPage();
                 ySign = 50;
             }
@@ -591,19 +537,22 @@ const getComprehensivePdf = async (req, res, next) => {
                     doc.font('Helvetica').fontSize(8).fillColor('#475569').text(options.note,30,y,{width:535});
                     y = doc.y + 12;
                 }
-                doc.rect(30,y,535,24).fill('#1d4ed8');
+                doc.font('Helvetica-Bold').fontSize(7.5);
+                const headerHeight = Math.max(24, ...columns.map(column =>
+                    doc.heightOfString(column.label,{width:column.width-10})+14));
+                doc.rect(30,y,535,headerHeight).fill('#1d4ed8');
                 let x = 30;
                 for (const column of columns) {
                     doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(7.5)
                         .text(column.label,x + 5,y + 8,{width:column.width - 10,align:column.align || 'left'});
                     x += column.width;
                 }
-                y += 24;
+                y += headerHeight;
             };
             header();
             if (!rows.length) {
                 doc.rect(30,y,535,24).stroke('#e2e8f0');
-                doc.fillColor('#64748b').font('Helvetica').fontSize(8).text('SIN MOVIMIENTOS EN EL PERÍODO',35,y + 8,{width:525,align:'center'});
+                doc.fillColor('#64748b').font('Helvetica').fontSize(8).text(options.emptyLabel || 'SIN MOVIMIENTOS EN EL PERÍODO',35,y + 8,{width:525,align:'center'});
                 y += 24;
             }
             rows.forEach((row,index) => {
@@ -726,23 +675,24 @@ const getComprehensivePdf = async (req, res, next) => {
             {key:'description',label:'DESCRIPCIÓN',width:195},
             {key:'total',label:'TOTAL',width:95,align:'right',money:true}
         ],transferRows,'total');
-        const receivableRows = periodSnapshot?.receivables || (!periodData
-            ? await require('../models/receivablesModel').getReceivables(resolvedEndDate) : []);
-        const monthlyReceivables = new Map();
-        for (const item of receivableRows) {
-            const month = item.billing_month || 'SIN-MES';
-            const type = item.invoice_id ? 'Factura' : conceptName(item.description);
-            addAmount(monthlyReceivables,`${month}|${type}`,item.total_debt);
-        }
-        const receivableSummary = [...monthlyReceivables.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([key,total])=>{
-            const [month,...type] = key.split('|');
-            return {month:monthLabel(month),type:type.join('|'),total};
+        const receivableSummary = (receivableRows || []).map(item => ({
+            person: `${item.user_name || 'Sin nombre registrado'}\nRegistro #${item.user_id}`,
+            month: monthLabel(item.billing_month),
+            concept: `${item.invoice_id ? `Factura #${item.invoice_id}` : `Deuda / convenio #${item.agreement_id}`}\n${item.description || ''}`,
+            total: Number(item.total_debt)
+        }));
+        drawMonthlyAnnex('ANEXO 4 - CUENTAS POR COBRAR POR PERSONA AL CORTE',[
+            {key:'person',label:'SOCIO / DEUDOR',width:170},
+            {key:'month',label:'MES DE REFERENCIA',width:90},
+            {key:'concept',label:'DEUDA / CONCEPTO',width:185},
+            {key:'total',label:'SALDO PENDIENTE',width:90,align:'right',money:true}
+        ],receivableSummary,Array.isArray(receivableRows)?'total':null,{
+            note:Array.isArray(receivableRows)
+                ? 'Incluye socios activos, retirados y deudores históricos, con o sin cédula. Se muestran saldos pendientes al corte; registrar una deuda no ingresa dinero a caja. Los cobros de deudas se detallan en el anexo 1B.'
+                : 'Este cierre antiguo conserva sus totales, pero no guardó el detalle por persona. No se reemplaza por datos actuales.',
+            emptyLabel:Array.isArray(receivableRows)?'SIN DEUDAS PENDIENTES AL CORTE':'DETALLE NO DISPONIBLE EN LA INSTANTÁNEA DEL CIERRE',
+            totalLabel:'TOTAL DE CUENTAS POR COBRAR'
         });
-        drawMonthlyAnnex('ANEXO 4 - CUENTAS POR COBRAR POR MES AL CORTE',[
-            {key:'month',label:'MES FACTURADO',width:150},
-            {key:'type',label:'TIPO DE DEUDA',width:255},
-            {key:'total',label:'SALDO PENDIENTE',width:130,align:'right',money:true}
-        ],receivableSummary,'total');
 
         // Footer numerado
         drawMonthlyAnnex('ANEXO 5 - ANTICIPOS DISPONIBLES AL CORTE',[
@@ -756,7 +706,7 @@ const getComprehensivePdf = async (req, res, next) => {
         const pageCount = doc.bufferedPageRange().count;
         for (let i = 0; i < pageCount; i++) {
             doc.switchToPage(i);
-            doc.fontSize(8).fillColor('#94a3b8').text(`Página ${i + 1} de ${pageCount}`, 30, 800, { align: 'center' });
+            doc.font('Helvetica').fontSize(8).fillColor('#94a3b8').text(`Página ${i + 1} de ${pageCount}`, 30, 800, { width:535, align: 'center', lineBreak:false });
         }
 
         doc.end();

@@ -28,6 +28,13 @@ const assertAccountingSchema = async db => {
 };
 
 module.exports = { readSchema, assertAccountingSchema };
+module.exports.assertHistoricalDebtorsSchema=async db=>{
+  const schema=await readSchema(db);
+  const [[document]]=await db.query("SELECT IS_NULLABLE FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='national_id'");
+  if(!schema.has('users','is_historical_debtor') || !schema.has('historical_debt_requests','request_hash') || document?.IS_NULLABLE!=='YES') {
+    throw new Error('Migración de deudores históricos pendiente: ejecute scripts/run-historical-debtors-migration.js --database=NOMBRE --apply');
+  }
+};
 module.exports.assertAdvancesSchema=async db=>{
   const schema=await readSchema(db);
   if(!schema.has('member_advances','snapshot_json')||!schema.has('advance_invoice_items','amount')||

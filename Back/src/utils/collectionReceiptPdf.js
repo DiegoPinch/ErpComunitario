@@ -39,7 +39,7 @@ const renderCollectionReceipt = async receipt => {
     text('COBRO #'+receipt.collection_id,true,9,'center'),
     text('FECHA: '+new Date(receipt.payment_date).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})),
     text('CLIENTE: '+receipt.customer),
-    text('CI/RUC: '+nationalId.slice(-4).padStart(nationalId.length,'x')),rule];
+    text(nationalId ? 'CI/RUC: '+nationalId.slice(-4).padStart(nationalId.length,'x') : 'REGISTRO: '+(receipt.debtor_code || 'Sin documento')),rule];
   if(receipt.status!=='posted') header.push(text('COBRO CON ANULACIONES',true,9,'center'));
   const headerHeight = header.reduce((sum,b)=>sum+height(b),0);
   const footerHeight = 48;

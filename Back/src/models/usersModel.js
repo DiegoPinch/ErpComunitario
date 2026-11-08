@@ -9,6 +9,7 @@ async function duplicate(db,user,id=0) {
   if(existing) throw fail(existing.status?'Cédula o correo ya registrado.':'El socio ya existe y está retirado. Use Retirados / Reingreso para conservar su deuda e historial.');
 }
 async function createUser(user,actor=null) {
+  if(!String(user.national_id || '').trim()) throw fail('La identificación es obligatoria para dar de alta un socio. Para deudas antiguas use Deudor histórico.',400);
   if(user.status!==undefined && ![true,1].includes(user.status)) throw fail('Cree el socio activo y registre su retiro desde la opción correspondiente.',400);
   const db=await pool.getConnection();
   try {
@@ -27,6 +28,7 @@ async function updateUser(id,user) {
     await db.beginTransaction();await lockFinancialLedger(db);
     const [[current]]=await db.query('SELECT * FROM users WHERE user_id=? FOR UPDATE',[id]);
     if(!current) throw fail('Socio no encontrado',404);
+    if(!String(user.national_id || '').trim() && !current.is_historical_debtor) throw fail('La identificación del socio es obligatoria',400);
     if(user.status!==undefined && Number(user.status)!==Number(current.status)) throw fail('Use Registrar retiro o Reingreso para cambiar el estado del socio.');
     if(user.registration_date && String(user.registration_date).slice(0,10)!==new Date(current.registration_date).toISOString().slice(0,10)) throw fail('La fecha de alta conserva el historial. No se modifica al editar los datos personales.');
     await duplicate(db,user,Number(id));

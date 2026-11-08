@@ -40,8 +40,8 @@
                     <div class="flex items-center gap-3 py-2 w-full">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="font-bold text-gray-700 truncate leading-tight">{{ user.user_name }}</span>
-                            <span class="text-[10px] text-gray-500 font-mono mt-1">{{ user.national_id }}</span>
-                            <span *ngIf="user.user_active === 0 || user.user_active === false" class="text-xs text-amber-700">Retirado · cobros pendientes</span>
+                            <span class="text-[10px] text-gray-500 font-mono mt-1">{{ user.national_id || ('Registro DH-' + user.user_id) }}</span>
+                            <span *ngIf="user.user_active === 0 || user.user_active === false" class="text-xs text-amber-700">Sin servicio · cobros pendientes</span>
                         </div>
 
                         <!-- Badge de facturas -->

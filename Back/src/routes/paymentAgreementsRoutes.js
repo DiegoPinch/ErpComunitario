@@ -3,6 +3,14 @@ const router = express.Router();
 const { authorize } = require('../middlewares/auth');
 router.use(authorize(['board', 'treasurer']));
 const controller = require('../controllers/paymentAgreementsController');
+const historicalDebtors = require('../models/historicalDebtorsModel');
+router.get('/debtors', async (req, res, next) => {
+    try { res.json(await historicalDebtors.getDebtors()); } catch (error) { next(error); }
+});
+router.post('/historical', async (req, res, next) => {
+    try { res.status(201).json(await historicalDebtors.createHistoricalDebt(req.body, req.user.id)); }
+    catch (error) { next(error); }
+});
 
 const { generateDebtReceiptPdf } = require('../controllers/pdfController');
 
