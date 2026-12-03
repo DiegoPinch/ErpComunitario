@@ -1,14 +1,21 @@
-﻿# ERPAGUA
+# ERPAGUA
 
 Sistema integral de gestión administrativa, operativa y contable para juntas de agua potable y riego. Permite administrar socios, medidores, lecturas mensuales, facturación, cobros consolidados, anticipos, convenios de pago, directiva, reuniones/asistencia, inventario, caja, reportes PDF y respaldos.
 
 ---
 
-## Stack Tecnológico
+## Stack Tecnológico y Versiones
 
-- **Backend (`Back/`):** Node.js, Express 4, `mysql2` (MySQL 8+ / TiDB), JWT (`jsonwebtoken`), `bcrypt`, `pdfkit`, `nodemailer`, `node --test`.
-- **Frontend (`Front/`):** Angular 21, PrimeNG 21 (`@primeuix/themes`), Tailwind CSS 4, Chart.js, `ngx-extended-pdf-viewer`, Vitest.
-- **Despliegue Frontend:** Netlify (`netlify.toml`, base `Front`, publish `dist/Front/browser`).
+| Área | Tecnología | Versión exacta / declarada |
+|---|---|---|
+| **Runtime** | Node.js | `v22.16.0` (probado en este entorno; mínimo recomendado v20 LTS) |
+| **Gestor de paquetes** | npm | `10.9.2` (`packageManager` en `Front/package.json`) |
+| **Base de datos** | MySQL / TiDB | MySQL Server `9.6` en local (compatible con MySQL `8.0+` y TiDB Cloud) |
+| **Backend (`Back/`)** | Express / `mysql2` | `express ^4.18.2`, `mysql2 ^3.15.0`, `jsonwebtoken ^9.0.3`, `bcrypt ^6.0.0`, `pdfkit ^0.17.2`, `nodemailer ^9.0.5`, `dotenv ^17.2.3`, `cors ^2.8.5`, `morgan ^1.10.1`, `nodemon ^3.1.10` |
+| **Frontend (`Front/`)** | Angular / TypeScript | `@angular/core ~21.0.6`, `@angular/cli ~21.0.4`, `typescript ~5.9.2`, `rxjs ~7.8.0` |
+| **UI y Gráficas (`Front/`)** | PrimeNG / Tailwind / Chart.js | `primeng ^21.0.2`, `@primeuix/themes ^2.0.2`, `primeicons ^7.0.0`, `tailwindcss ^4.1.12`, `chart.js ^4.5.1`, `ngx-extended-pdf-viewer ^29.0.1` |
+| **Pruebas** | Node Test Runner / Vitest | `node --test` (Backend) / `vitest ^4.0.8` (Frontend) |
+| **Despliegue Frontend** | Netlify | `netlify.toml` (base `Front`, publish `dist/Front/browser`) |
 
 ---
 
@@ -51,8 +58,8 @@ ERPAGUA/
 
 ## Requisitos Previos
 
-- **Node.js** (v20 LTS o superior recomendado) y **npm** (el frontend declara `npm@10.9.2`).
-- **MySQL 8.0+** o **TiDB** local para desarrollo/pruebas.
+- **Node.js `v22.16.0`** (o v20 LTS+) y **npm `10.9.2`**.
+- **MySQL Server `9.6`** (o `8.0+`) / **TiDB** local para desarrollo y pruebas.
 
 > [!IMPORTANT]
 > **No conectes un entorno local contra la base de datos de producción.** El backend ejecuta validaciones de esquema al arrancar y los scripts de migración o QA deben apuntar siempre a una base de datos local o aislada.
