@@ -1,11 +1,13 @@
-// Require the readings for the meters assigned during EACH invoice's month.
-// Current assignments alone would incorrectly block old debts after a new meter is installed.
+// Require readings for assignments valid at the end of EACH invoice's month.
+// A meter removed earlier that month must not block its replacement's invoice.
+// Keep historical dates: today's active assignments do not describe old invoices.
+// The removal date ends the assignment; it is no longer assigned at that day's end.
 async function assertCollectionReadings(db, invoiceIds) {
   if (!invoiceIds.length) return;
   const [missing] = await db.query(`SELECT DISTINCT i.invoice_id,i.billing_month,mh.meter_id,m.type
     FROM invoices i JOIN meter_history mh ON mh.user_id=i.user_id
       AND mh.assignment_date<=LAST_DAY(CONCAT(i.billing_month,'-01'))
-      AND (mh.removal_date>=CONCAT(i.billing_month,'-01') OR (mh.removal_date IS NULL AND mh.assigned=1))
+      AND (mh.removal_date>LAST_DAY(CONCAT(i.billing_month,'-01')) OR (mh.removal_date IS NULL AND mh.assigned=1))
     JOIN meters m ON m.meter_id=mh.meter_id
     WHERE i.invoice_id IN (?) AND i.invoice_type='water'
       AND NOT EXISTS(SELECT 1 FROM readings r WHERE r.invoice_id=i.invoice_id
