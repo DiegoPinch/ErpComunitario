@@ -166,17 +166,29 @@ Abre `http://localhost:4200` en el navegador. El portal público de consulta par
 
 ## Pruebas
 
-### Backend (sin necesidad de BD de producción)
+### Backend (`node --test` + `supertest`)
 ```bash
 cd Back
-npm test       # ejecuta node --test sobre Back/test/*.test.js
+npm test               # ejecuta todas las pruebas de Back/test/
+npm run test:coverage  # idem, con reporte de cobertura por archivo
 ```
 
-### Frontend
+- Las pruebas HTTP usan `supertest` sobre la app Express y **nunca se conectan a ninguna base de datos**: `Back/test/helpers/testApp.js` fuerza una BD inalcanzable antes de cargar la app, así que una prueba mal escrita falla en lugar de tocar datos reales (ni local ni producción).
+- [moneyRoutesSecurity.test.js](Back/test/moneyRoutesSecurity.test.js) valida que todas las rutas de dinero (cobros, anticipos, caja, períodos contables) respondan `401` sin token/token falso/expirado y `403` al rol `user`, y que los respaldos sean solo `admin`.
+
+### Frontend (Vitest vía `ng test`)
 ```bash
 cd Front
-npm test       # ejecuta pruebas unitarias con ng test (Vitest)
+npm test                # modo interactivo/watch
+npm run test:coverage   # una sola corrida + cobertura (@vitest/coverage-v8)
 ```
+
+### Regla obligatoria para todo cambio o función nueva
+**Todo código nuevo o corrección en cualquier módulo** (no solo en zona roja/dinero) debe incluir sus pruebas en el mismo cambio y pasar `npm test` en `Back/` y `Front/` antes de hacer commit:
+1. **Lógica pura / utilidades** (`Back/src/utils/`): prueba unitaria en `Back/test/*.test.js` cubriendo casos normales, bordes y errores (en zona roja de dinero: centavos, redondeo y montos límite).
+2. **Rutas y controladores HTTP** (`Back/src/routes/` y `controllers/`): prueba con `supertest` verificando autenticación (`401`), permisos por rol (`403`) y validación de entrada (`400`); si maneja dinero, agregarla a `MONEY_ROUTES` en [moneyRoutesSecurity.test.js](Back/test/moneyRoutesSecurity.test.js).
+3. **Servicios y componentes Angular** (`Front/src/app/`): archivo `*.spec.ts` junto al código usando `provideHttpClientTesting()` (sin llamadas reales a `localhost:3000`).
+4. **Flujos con base de datos**: usar siempre una base local aislada (`npm run setup:local -- --database=...`), nunca producción.
 
 ---
 

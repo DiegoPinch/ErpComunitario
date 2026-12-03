@@ -1,3 +1,7 @@
+﻿import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { ListaMedidores } from './lista-medidores';
@@ -8,7 +12,8 @@ describe('ListaMedidores', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [ListaMedidores]
+      imports: [ListaMedidores],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), MessageService, ConfirmationService]
     })
     .compileComponents();
 
@@ -21,3 +26,4 @@ describe('ListaMedidores', () => {
     expect(component).toBeTruthy();
   });
 });
+

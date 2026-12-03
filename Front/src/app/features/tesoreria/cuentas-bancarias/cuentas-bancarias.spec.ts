@@ -1,18 +1,22 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+﻿import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { ConfirmationService, MessageService } from 'primeng/api';
 
-import { CuentasBancarias } from './cuentas-bancarias';
+import CuentasBancariasComponent from './cuentas-bancarias';
 
-describe('CuentasBancarias', () => {
-  let component: CuentasBancarias;
-  let fixture: ComponentFixture<CuentasBancarias>;
+describe('CuentasBancariasComponent', () => {
+  let component: CuentasBancariasComponent;
+  let fixture: ComponentFixture<CuentasBancariasComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [CuentasBancarias]
+      imports: [CuentasBancariasComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), MessageService, ConfirmationService]
     })
     .compileComponents();
 
-    fixture = TestBed.createComponent(CuentasBancarias);
+    fixture = TestBed.createComponent(CuentasBancariasComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

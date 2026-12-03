@@ -1,3 +1,7 @@
+﻿import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { RegistroEgresos } from './registro-egresos';
@@ -8,7 +12,8 @@ describe('RegistroEgresos', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [RegistroEgresos]
+      imports: [RegistroEgresos],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), MessageService, ConfirmationService]
     })
     .compileComponents();
 
@@ -21,3 +26,4 @@ describe('RegistroEgresos', () => {
     expect(component).toBeTruthy();
   });
 });
+

@@ -1,13 +1,15 @@
-import { TestBed } from '@angular/core/testing';
+﻿import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 
-import { AccountingPeriods } from './accounting-periods';
+import { AccountingPeriodsService } from './accounting-periods';
 
-describe('AccountingPeriods', () => {
-  let service: AccountingPeriods;
+describe('AccountingPeriodsService', () => {
+  let service: AccountingPeriodsService;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({});
-    service = TestBed.inject(AccountingPeriods);
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    service = TestBed.inject(AccountingPeriodsService);
   });
 
   it('should be created', () => {

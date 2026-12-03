@@ -1,13 +1,15 @@
-import { TestBed } from '@angular/core/testing';
+﻿import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 
-import { PaymentAgreements } from './payment-agreements';
+import { PaymentAgreementsService } from './payment-agreements';
 
-describe('PaymentAgreements', () => {
-  let service: PaymentAgreements;
+describe('PaymentAgreementsService', () => {
+  let service: PaymentAgreementsService;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({});
-    service = TestBed.inject(PaymentAgreements);
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    service = TestBed.inject(PaymentAgreementsService);
   });
 
   it('should be created', () => {
