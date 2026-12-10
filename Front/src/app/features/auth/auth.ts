@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { AuthService } from '../../core/services/auth.service';
+import { DbEnvironment, DbEnvironmentService } from '../../core/services/db-environment.service';
 import { InputTextModule } from 'primeng/inputtext';
 import { ButtonModule } from 'primeng/button';
 
@@ -19,10 +20,28 @@ export class Auth {
   loading: boolean = false;
 
   private authService = inject(AuthService);
+  private dbEnvService = inject(DbEnvironmentService);
   private router = inject(Router);
   private cdr = inject(ChangeDetectorRef);
 
+  selectedEnv: DbEnvironment = this.dbEnvService.getEnvironment();
+
+  selectEnvironment(env: DbEnvironment) {
+    if (this.loading || this.selectedEnv === env) {
+      return;
+    }
+    this.selectedEnv = env;
+    this.dbEnvService.setEnvironment(env);
+    this.authService.clearSession();
+    this.errorMessage = '';
+    if (env === 'produccion' && this.password === 'Admin1234*') {
+      this.username = '';
+      this.password = '';
+    }
+  }
+
   fillDemo(user: string = 'admin') {
+    this.selectEnvironment('pruebas');
     this.username = user;
     this.password = 'Admin1234*';
   }
@@ -34,6 +53,7 @@ export class Auth {
       return;
     }
 
+    this.dbEnvService.setEnvironment(this.selectedEnv);
     this.loading = true;
     this.errorMessage = '';
     this.cdr.detectChanges();

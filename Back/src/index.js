@@ -1,17 +1,24 @@
 // Punto de entrada principal
-require('dotenv').config();
+require('./config/loadEnv');
 const app = require('./app');
-const pool = require('./config/db');
-const { assertAccountingSchema,assertMembershipSchema,assertAttendanceLateSchema } = require('./utils/databaseSchema');
+const db = require('./config/db');
+const { isProductionConfigured } = require('./config/dbConfig');
 
 const PORT = process.env.PORT || 3000;
 
-// Probar la conexión al pool antes de iniciar el servidor
-pool.getConnection()
-  .then(async (connection) => {
-    try { await assertAccountingSchema(connection);await assertMembershipSchema(connection);await assertAttendanceLateSchema(connection);await require('./utils/databaseSchema').assertAdvancesSchema(connection);await require('./utils/databaseSchema').assertHistoricalDebtorsSchema(connection); }
-    finally { connection.release(); }
-    console.log('Conexión y estructura contable verificadas');
+db.ensureDbEnvSchema('pruebas')
+  .then(async () => {
+    console.log('Conexión y estructura contable (Pruebas) verificadas');
+
+    if (isProductionConfigured(process.env)) {
+      try {
+        await db.ensureDbEnvSchema('produccion');
+        console.log('Conexión y estructura contable (Producción) verificadas');
+      } catch (prodError) {
+        console.warn('Advertencia al verificar BDD Producción al arranque:', prodError.message);
+      }
+    }
+
     app.listen(PORT, () => {
       console.log(`Servidor escuchando en puerto ${PORT}`);
     });

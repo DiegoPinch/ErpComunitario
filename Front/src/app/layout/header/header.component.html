@@ -21,6 +21,14 @@
 
       <!-- Mensaje de Bienvenida y Usuario -->
       <div class="flex items-center space-x-3">
+        <span data-testid="header-db-badge"
+          [class]="isProductionDb
+            ? 'text-[10px] px-2 py-0.5 bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 rounded-full font-bold uppercase tracking-wider select-none'
+            : 'text-[10px] px-2 py-0.5 bg-amber-500/25 text-amber-200 border border-amber-400/50 rounded-full font-bold uppercase tracking-wider select-none'"
+          [pTooltip]="isProductionDb ? 'Conectado a la base de datos de Producción' : 'Conectado a la base de datos de Pruebas'"
+          tooltipPosition="bottom">
+          {{ dbEnvLabel }}
+        </span>
         <!-- Bienvenido Usuario -->
         <div class="flex items-center space-x-3 select-none">
           <div class="text-sm">

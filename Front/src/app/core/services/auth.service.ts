@@ -3,11 +3,13 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
+import { DbEnvironmentService } from './db-environment.service';
 
 export interface LoginResponse {
   token: string;
   role: string;
   board_role: string | null;
+  db_env?: 'pruebas' | 'produccion';
   username: string;
   user_id: number;
   first_name?: string;
@@ -20,10 +22,12 @@ export interface LoginResponse {
 export class AuthService {
   private http = inject(HttpClient);
   private router = inject(Router);
+  private dbEnvService = inject(DbEnvironmentService);
   private apiUrl = `${environment.apiUrl}/auth`;
 
   login(credentials: { username: string; password: string }): Observable<LoginResponse> {
-    return this.http.post<LoginResponse>(`${this.apiUrl}/login`, credentials).pipe(
+    const dbEnv = this.dbEnvService.getEnvironment();
+    return this.http.post<LoginResponse>(`${this.apiUrl}/login`, { ...credentials, dbEnv }).pipe(
       tap(res => this.setSession(res))
     );
   }
@@ -42,7 +46,7 @@ export class AuthService {
     }
   }
 
-  logout() {
+  clearSession() {
     localStorage.removeItem('token');
     localStorage.removeItem('role');
     localStorage.removeItem('board_role');
@@ -50,6 +54,10 @@ export class AuthService {
     localStorage.removeItem('user_id');
     localStorage.removeItem('first_name');
     localStorage.removeItem('last_name');
+  }
+
+  logout() {
+    this.clearSession();
     this.router.navigate(['/']);
   }
 

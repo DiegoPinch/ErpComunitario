@@ -8,6 +8,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MessageService } from 'primeng/api';
 import { AuthService } from '../../core/services/auth.service';
+import { DbEnvironmentService } from '../../core/services/db-environment.service';
 import { ConfirmService } from '../../shared/components/confirm-dialog/confirm.service';
 
 @Component({
@@ -29,6 +30,7 @@ export class HeaderComponent implements OnInit {
   @Output() toggleSidebar = new EventEmitter<void>();
 
   private authService = inject(AuthService);
+  private dbEnvService = inject(DbEnvironmentService);
   private fb = inject(FormBuilder);
   private messageService = inject(MessageService);
   private elementRef = inject(ElementRef);
@@ -69,6 +71,14 @@ export class HeaderComponent implements OnInit {
 
   get usernameVal(): string {
     return this.authService.getUsername() || '';
+  }
+
+  get isProductionDb(): boolean {
+    return this.dbEnvService.isProductionDb();
+  }
+
+  get dbEnvLabel(): string {
+    return this.isProductionDb ? 'PRODUCCIÓN' : 'PRUEBAS';
   }
 
   ngOnInit() {

@@ -2,7 +2,9 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-require('dotenv').config();
+require('../config/loadEnv');
+const { getCurrentDbEnv } = require('../config/db');
+const { buildPoolConfig } = require('../config/dbConfig');
 
 // Algoritmo de encriptación
 const algorithm = 'aes-256-cbc';
@@ -29,14 +31,12 @@ const createEncryptedBackup = (outputPath) => {
     // Guardamos el IV al principio del archivo (lo necesitaremos para desencriptar)
     outputStream.write(iv);
 
-    // Argumentos para mysqldump
-    const host = process.env.DB_HOST || 'localhost';
-    const user = process.env.DB_USER || 'root';
-    const password = process.env.DB_PASSWORD || '';
-    const database = process.env.DB_NAME || 'water_system';
+    // Argumentos para mysqldump según el entorno activo (pruebas o producción)
+    const { host, user, password, database, port } = buildPoolConfig(process.env, getCurrentDbEnv());
 
     const dumpArgs = [
       `-h${host}`,
+      `-P${port}`,
       `-u${user}`,
       '--routines',
       '--triggers',
@@ -45,7 +45,7 @@ const createEncryptedBackup = (outputPath) => {
       database
     ];
     if (password) {
-      dumpArgs.splice(2, 0, `-p${password}`);
+      dumpArgs.splice(3, 0, `-p${password}`);
     }
     
     // Lógica dinámica para la ruta de mysqldump (Preparado para Docker/Linux y Windows)

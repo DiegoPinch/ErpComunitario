@@ -1,8 +1,12 @@
-require('dotenv').config();
+require('./config/loadEnv');
 // Configuración principal de Express robusta y ordenada
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
+const db = require('./config/db');
+const { normalizeDbEnv } = require('./config/dbConfig');
 
 const app = express();
 
@@ -10,6 +14,10 @@ const app = express();
 app.use(cors()); // Permite peticiones desde cualquier origen
 app.use(express.json()); // Parseo de JSON
 app.use(morgan('dev')); // Logs de peticiones
+app.use((req, res, next) => {
+  const rawEnv = (req.body && req.body.dbEnv) || req.headers['x-db-env'] || 'pruebas';
+  return db.runWithDbEnv(normalizeDbEnv(rawEnv), next);
+});
 
 // Rutas públicas
 app.use('/api/auth', require('./routes/authRoutes'));
@@ -46,6 +54,24 @@ app.use('/api/reports', require('./routes/reportsRoutes'));
 app.use('/api/other-incomes', require('./routes/otherIncomesRoutes'));
 app.use('/api/bank-accounts', require('./routes/bankAccountsRoutes'));
 app.use('/api/backup', require('./routes/backupRoutes'));
+
+// Cualquier ruta /api desconocida responde JSON 404
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Ruta no encontrada' });
+});
+
+// En instalación local, servir el Frontend compilado desde el mismo servidor si existe
+const frontDistDir = path.resolve(__dirname, '..', '..', 'Front', 'dist', 'Front', 'browser');
+const frontIndexFile = path.join(frontDistDir, 'index.html');
+if (process.env.SERVE_FRONTEND !== 'false' && fs.existsSync(frontIndexFile)) {
+  app.use(express.static(frontDistDir));
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api')) {
+      return res.sendFile(frontIndexFile);
+    }
+    return next();
+  });
+}
 
 // Manejo de rutas no encontradas
 app.use((req, res, next) => {

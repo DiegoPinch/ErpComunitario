@@ -1,4 +1,6 @@
 const jwt = require('jsonwebtoken');
+const db = require('../config/db');
+const { normalizeDbEnv } = require('../config/dbConfig');
 
 /**
  * Middleware de Autenticación General (Solo valida que el JWT sea válido)
@@ -23,7 +25,15 @@ const authenticateToken = (req, res, next) => {
 
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    req.user = payload; // Contiene: id, user_id, username, role, board_role
+    const headerEnv = req.headers['x-db-env'];
+    if (payload.db_env && headerEnv && normalizeDbEnv(headerEnv) !== normalizeDbEnv(payload.db_env)) {
+      return res.status(401).json({ message: 'La sesión pertenece a otro entorno de base de datos. Inicie sesión nuevamente.' });
+    }
+
+    req.user = payload; // Contiene: id, user_id, username, role, board_role, db_env
+    if (payload.db_env) {
+      return db.runWithDbEnv(payload.db_env, () => next());
+    }
     return next();
   } catch (err) {
     return res.status(401).json({ message: 'Sesión expirada o token inválido' });
